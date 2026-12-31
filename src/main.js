@@ -1,0 +1,100 @@
+import * as THREE from 'three';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import { buildCity, pts } from './city.js';
+import { traffic } from './traffic.js';
+import { inkPass } from './style.js';
+
+const $ = id => document.getElementById(id);
+const res = await fetch('/data/map.json');
+if (!res.ok) { $('load').textContent = 'Map data missing – run: npm run map:fetch, then npm run map:build'; throw new Error('map.json missing'); }
+const map = await res.json();
+await new Promise(r => setTimeout(r, 30));
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+const PR = Math.min(devicePixelRatio, 1.5); renderer.setPixelRatio(PR);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, 1, 9000);
+scene.add(new THREE.HemisphereLight('#dfeaf0', '#c9ab80', 1.55));
+const sun = new THREE.DirectionalLight('#ffe9c4', 2.5), SUN = new THREE.Vector3(-.55, .8, .45).normalize();
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0006; sun.shadow.normalBias = .25; scene.add(sun, sun.target);
+
+buildCity(map, scene);
+const drive = traffic(map, scene, 200);
+
+// ---------- render target + ink pass ----------
+const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }); rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
+const ink = inkPass(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ink), qs = new THREE.Scene(), qc = new THREE.Camera(); quad.frustumCulled = false; qs.add(quad);
+ink.uniforms.tC.value = rt.texture; ink.uniforms.tD.value = rt.depthTexture; ink.uniforms.px.value = PR;
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h); rt.setSize(w * PR, h * PR); ink.uniforms.res.value.set(w * PR, h * PR); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+// ---------- collision for walking ----------
+const grid = new Map(), GC = 40;
+for (const b of map.buildings) { if (b.s === 8) continue; const p = pts(b.p), xs = p.map(q => q[0]), zs = p.map(q => q[1]); for (let i = Math.floor(Math.min(...xs) / GC); i <= Math.floor(Math.max(...xs) / GC); i++) for (let j = Math.floor(Math.min(...zs) / GC); j <= Math.floor(Math.max(...zs) / GC); j++) { const k = `${i},${j}`; grid.has(k) ? grid.get(k).push(p) : grid.set(k, [p]); } }
+const hit = (x, z) => (grid.get(`${Math.floor(x / GC)},${Math.floor(z / GC)}`) || []).find(p => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > z) !== (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; });
+const contains = (p, x, z) => hit(x, z) === p, solid = (x, z) => !!hit(x, z);
+/** At street level a name shows only when no other building stands in front of it. */
+function inSight(l) { const { x, z } = camera.position, D = Math.hypot(l.x - x, l.z - z); for (let s = 2; s < D; s += 3) { const p = hit(x + (l.x - x) * s / D, z + (l.z - z) * s / D); if (p) return contains(p, l.x, l.z); } return true; }
+const blocked = (x, z, r = .5) => solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r);
+function nearestStreet(x, z) { let best = [x, z], d = 1e9; for (const r of map.roads) if (r.k === 0) for (let i = 0; i < r.p.length; i += 2) { const X = r.p[i] / 10, Z = r.p[i + 1] / 10, D = Math.hypot(X - x, Z - z); if (D < d && !blocked(X, Z)) { d = D; best = [X, Z]; } } return best; }
+
+// ---------- places ----------
+const within = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > z) !== (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; };
+const centre = b => { const p = pts(b.p); return [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length]; };
+const SPOTS = ['Ruko Alicante', 'Jetz Stadium', 'Esa 8', 'Maggiore Square', 'Upper Ground', 'South78', 'Situ Cihuni', 'Matera Community Club', 'Summarecon Mall Serpong', 'Scientia Square Park', '(Building C) New Media Tower', 'Scientia Digital Center', 'Pradita University', 'Atria Residences', 'Plaza Summarecon', 'Hotel Ibis Gading Serpong', 'Pasar Modern Paramount', 'Carstenz Mall', 'Hotel Episode', 'Herald Tower', 'Golf Club', 'Situ Kelapa Dua', 'Sinpasa', 'Menara Matahari', 'Gereja Katolik Santa Perawan Maria', 'Mitra 10 Gading Serpong'];
+const NICE = { '(Building C) New Media Tower': 'Universitas Multimedia Nusantara', 'Herald Tower': 'The Springs towers' };
+const places = [];
+for (const n of SPOTS) { const b = map.buildings.find(b => b.n === n), a = !b && map.areas.find(a => a.n === n); if (b || a) { let [x, z] = centre(b || a);
+  if (a && /^Ruko/.test(n)) [x, z] = map.buildings.filter(q => q.s === 1 || q.s === 10).map(centre).filter(c => within(pts(a.p), ...c)).sort((p, q) => Math.hypot(p[0] - x, p[1] - z) - Math.hypot(q[0] - x, q[1] - z))[0] || [x, z]; // curved blocks: use the closest shophouse inside the block, not the empty middle
+  places.push({ n: NICE[n] || n, x, z, y: (b?.h || 4) + 6 }); } }
+const cafes = map.pois.map(p => ({ n: '☕ ' + p.n, x: p.x, z: p.z, y: 9, cafe: true }));
+const labels = [...places, ...cafes].map(p => { const el = document.createElement('div'); el.className = 'lb' + (p.cafe ? ' cafe' : ''); el.textContent = p.n; $('labels').append(el); return { ...p, el }; });
+$('go').innerHTML = '<option value="">Go to…</option>'; places.forEach((p, i) => $('go').add(new Option(p.n, i)));
+
+// ---------- cameras ----------
+const orbit = new MapControls(camera, renderer.domElement); Object.assign(orbit, { enableDamping: true, dampingFactor: .08, maxPolarAngle: 1.5, minDistance: 15, maxDistance: 4200, zoomToCursor: true });
+let walking = false, yaw = 0, pitch = 0; const keys = {}, keep = (x, z) => { const k = Math.min(1, (map.radius - 3) / (Math.hypot(x, z) || 1)); return [x * k, z * k]; };
+function look(x, z, dist = 330) { orbit.target.set(x, 0, z); camera.position.set(x - dist * .45, dist * .6, z + dist * .8); orbit.update(); }
+function setWalk(on, x = orbit.target.x, z = orbit.target.z) {
+  walking = on; orbit.enabled = !on; $('mode').textContent = on ? 'Fly over map' : 'Walk here';
+  $('help').textContent = on ? 'W A S D to walk · Shift to run · drag to look around' : 'Drag to move · right-drag to turn · scroll to zoom';
+  if (on) { const p = nearestStreet(x, z); camera.position.set(p[0], 1.7, p[1]); yaw = Math.atan2(-(x - p[0]), -(z - p[1])); pitch = .06; } else look(camera.position.x, camera.position.z, 160);
+  camera.fov = on ? 62 : 45; camera.updateProjectionMatrix();
+}
+$('mode').onclick = e => { setWalk(!walking); e.target.blur(); };
+$('go').onchange = e => { const p = places[e.target.value]; if (p) walking ? setWalk(true, p.x, p.z) : look(p.x, p.z); e.target.value = ''; e.target.blur(); };
+$('names').onclick = e => { const h = $('labels').toggleAttribute('hidden'); e.target.textContent = h ? 'Show names' : 'Hide names'; e.target.setAttribute('aria-pressed', !h); e.target.blur(); };
+addEventListener('keydown', e => keys[e.code] = true); addEventListener('keyup', e => keys[e.code] = false); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+renderer.domElement.addEventListener('pointermove', e => { if (walking && e.buttons) { yaw += e.movementX * .004; pitch = Math.max(-1.2, Math.min(1.3, pitch + e.movementY * .004)); } });
+
+function step(dt) {
+  if (walking) {
+    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), v = (keys.ShiftLeft || keys.ShiftRight ? 16 : 5) * dt / (Math.hypot(f, s) || 1);
+    const dx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, dz = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v, p = camera.position;
+    if (!blocked(p.x + dx, p.z)) p.x += dx; if (!blocked(p.x, p.z + dz)) p.z += dz; [p.x, p.z] = keep(p.x, p.z); p.y = 1.7;
+    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+  } else { orbit.update(); const t = orbit.target, [kx, kz] = keep(t.x, t.z), cx = kx - t.x, cz = kz - t.z; t.x += cx; t.z += cz; t.y = 0; camera.position.x += cx; camera.position.z += cz; camera.position.y = Math.max(4, camera.position.y); }
+  const alt = camera.position.y; camera.near = walking ? .3 : Math.max(1, alt * .06); camera.far = walking ? 4000 : 9000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  // Shadow box follows the view, snapped to texels so edges do not crawl.
+  const dir = camera.getWorldDirection(new THREE.Vector3()), R = walking ? 80 : Math.min(1500, Math.max(150, camera.position.distanceTo(orbit.target) * 1.15)), c = walking ? camera.position.clone().addScaledVector(dir, 60) : orbit.target.clone();
+  const tx = R * 2 / 4096 * 8; c.set(Math.round(c.x / tx) * tx, 0, Math.round(c.z / tx) * tx); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 1500);
+  const sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 50; sc.far = 3600; sc.updateProjectionMatrix(); }
+  drive(dt);
+}
+const v3 = new THREE.Vector3();
+function drawLabels() {
+  const used = [], max = walking ? 350 : 2600;
+  for (const l of labels) { const d = Math.hypot(l.x - camera.position.x, l.y - camera.position.y, l.z - camera.position.z); v3.set(l.x, walking ? Math.min(l.y, 14) : l.y, l.z).project(camera); const X = (v3.x + 1) / 2 * innerWidth, Y = (1 - v3.y) / 2 * innerHeight; const w = l.w ||= l.el.offsetWidth; let ok = v3.z < 1 && v3.z > -1 && d < (l.cafe ? max * .55 : max) && (!walking || inSight(l)) && !used.some(u => Math.abs(u[0] - X) < (u[2] + w) / 2 + 4 && Math.abs(u[1] - Y) < 28); if (ok) used.push([X, Y, w]); l.el.style.visibility = ok ? '' : 'hidden'; if (ok) l.el.style.transform = `translate(${X - w / 2}px,${Y - 26}px)`; }
+}
+function render() {
+  const u = ink.uniforms; u.near.value = camera.near; u.far.value = camera.far; u.haze.value = walking ? 900 : 5200 + camera.position.y * 1.6; u.cam.value.copy(camera.position); u.iPV.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert();
+  renderer.setRenderTarget(rt); renderer.render(scene, camera); stats = { ...renderer.info.render }; renderer.setRenderTarget(null); renderer.render(qs, qc); drawLabels();
+}
+let stats = {}, last = performance.now();
+const start = places[0] || { x: 0, z: 0 }; look(start.x, start.z, 380); setHelp();
+function setHelp() { $('help').textContent = 'Drag to move · right-drag to turn · scroll to zoom'; }
+$('labels').style.cssText = ''; document.head.append(Object.assign(document.createElement('style'), { textContent: '#labels[hidden]{display:none}' }));
+renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - last) / 1000); last = t; step(Math.max(0, dt)); render(); });
+$('load').remove();
+if (import.meta.env.DEV) window.game = { look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { yaw = y; pitch = p; }, blocked, keys };
