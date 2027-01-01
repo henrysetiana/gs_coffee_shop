@@ -135,10 +135,10 @@ export function inkPass() {
     depthTest: false, depthWrite: false,
     uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 1 }, iPV: { value: new THREE.Matrix4() }, cam: { value: new THREE.Vector3() }, haze: { value: 4500 }, px: { value: 1 }, uTime: TIME, boil: { value: 1 }, frame: { value: 0 },
       ...Object.fromEntries(Object.entries({ uZen: '#7cbce7', uHor: '#e7f3f3', uGlow: '#ffeedb', uCloud: '#fffcf3', uShade: '#ced7ec', uHaze: '#e7f2e7' }).map(([k, v]) => [k, { value: new THREE.Color(v) }])), uSun: { value: new THREE.Vector3(-.5, .7, .4) }, uMoon: { value: new THREE.Vector3(0, -1, 0) }, uLevel: { value: 1 }, uNight: { value: 0 }, uWet: LIT.wet, uEdge: { value: .56 }, uRain: { value: 0 }, uHeat: { value: 0 }, uWin: { value: 0 },
-      lampN: { value: 0 }, lampP: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampC: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampD: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampE: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, tL: { value: null }, shade: { value: 1 } },
+      lampN: { value: 0 }, lampP: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampC: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampD: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampE: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, tL: { value: null }, shade: { value: 1 }, uPen: { value: 1 }, uDabs: { value: 1 }, uPaper: { value: 1 }, uClouds: { value: 0 } },
     vertexShader: 'varying vec2 v0; void main(){ v0=uv; gl_Position=vec4(position.xy,0.,1.); }',
     fragmentShader: NOISE + /* glsl */`
-    varying vec2 v0; uniform sampler2D tC,tD; uniform vec2 res; uniform float near,far,haze,px,uTime,boil,frame; uniform mat4 iPV; uniform vec3 cam,uZen,uHor,uGlow,uCloud,uShade,uHaze,uSun,uMoon; uniform float uWet,uLevel,uNight,uEdge,uRain,uHeat,uWin; uniform int lampN; uniform vec4 lampP[28],lampC[28],lampD[28],lampE[28]; uniform mat4 lampM[6]; uniform highp sampler2D tL; uniform float shade;
+    varying vec2 v0; uniform sampler2D tC,tD; uniform vec2 res; uniform float near,far,haze,px,uTime,boil,frame; uniform mat4 iPV; uniform vec3 cam,uZen,uHor,uGlow,uCloud,uShade,uHaze,uSun,uMoon; uniform float uWet,uLevel,uNight,uEdge,uRain,uHeat,uWin; uniform int lampN; uniform vec4 lampP[28],lampC[28],lampD[28],lampE[28]; uniform mat4 lampM[6]; uniform highp sampler2D tL; uniform float shade,uPen,uDabs,uPaper,uClouds;
     float iz(vec2 p){ float d=texture2D(tD,p).x; return (far-d*(far-near))/(far*near); } // 1/z: affine on planes, so its 2nd difference is zero except at creases
     vec3 at3(vec2 p){ vec4 f=iPV*vec4(p*2.-1.,1.,1.); return cam+(f.xyz/f.w-cam)/(iz(p)*far); } // the point in the world behind a pixel
     /** How much of a lamp reaches p: 8 soft samples in its tile of the shadow picture. */
@@ -176,13 +176,13 @@ export function inkPass() {
       vec2 t=px/res, v=vUv0, g=v*res/px; float beat=floor(uTime*3.)*boil;
       vec2 w1=(vec2(vn(g*.05+beat*7.3),vn(g*.05+40.+beat*3.1))-.5)*t, w2=(vec2(vn(g*.035+90.+beat*5.7),vn(g*.035+140.))-.5)*t;
       vec4 raw=texture2D(tC,v); float leaf=smoothstep(.12,.0,abs(raw.a-.75)), sgn=smoothstep(.05,.0,abs(raw.a-.62)), fig=smoothstep(.8,.5,raw.a)*(1.-leaf)*(1.-sgn);
-      vec2 j=(vec2(vn(g*.11),vn(g*.11+60.))-.5)*t*2.6; vec3 col=mix(dabs(v+j),raw.rgb,max(fig,sgn));
+      vec2 j=(vec2(vn(g*.11),vn(g*.11+60.))-.5)*t*2.6; vec3 col=uDabs>.5?mix(dabs(v+j),raw.rgb,max(fig,sgn)):clamp(raw.rgb,0.,1.);
       float dRaw=texture2D(tD,v).x, z=1./iz(v), paper=vn(g*.85)*.5+vn(g*.36)*.5;
       // Two passes of a soft pencil that never quite follow each other.
       float pen=mix(mix(1.,.5,leaf),.0,fig), far1=mix(1.,.5,smoothstep(50.,300.,z))*mix(1.,.25,leaf*smoothstep(15.,70.,z));
       float zn=1./max(max(iz(v+t*vec2(3.,0.)),iz(v-t*vec2(3.,0.))),max(iz(v+t*vec2(0.,3.)),iz(v-t*vec2(0.,3.)))); // nearest thing around: no line where land meets sky
       float a=smoothstep(.0045,.02,edge(v+w1*2.4,max(1.,floor(px+.5)))), b=smoothstep(.007,.04,edge(v+w2*7.+t*1.1,max(1.,floor(px+.5))))*.7;
-      float ink=max(a*(.72+.5*vn(g*.07)),b*vn(g*.05+9.))*far1*pen; ink*=.62+.55*smoothstep(.2,.6,paper);
+      float ink=max(a*(.72+.5*vn(g*.07)),b*vn(g*.05+9.))*far1*pen*uPen; ink*=.62+.55*smoothstep(.2,.6,paper);
       vec4 f=iPV*vec4(v*2.-1.,1.,1.); vec3 rd=normalize(f.xyz/f.w-cam);
       bool air=dRaw>=.999999; vec3 wp=air?cam+rd*1e5:at3(v), halo=vec3(0.), N=vec3(0.,1.,0.); float dist=length(wp-cam), turn=h21(gl_FragCoord.xy)*6.283;
       if(!air&&(lampN>0||shade>0.&&z<45.)){ // which way the surface faces, from its neighbours; the closer neighbour on each side avoids outlines
@@ -190,6 +190,8 @@ export function inkPass() {
       if(shade>0.&&!air&&z<45.){ // soft shade where things touch: under cars, tables and feet
         float occ=0., R=clamp(.34*res.y/(z*1.15),3.,90.*px); for(int i=0;i<7;i++){ float a=float(i)*2.4+turn, r=R*sqrt((float(i)+.5)/7.); vec3 o=at3(v+vec2(cos(a),sin(a))*r/res)-wp; float m=dot(o,o); occ+=max(0.,dot(o,N)-.02-.002*z)/(sqrt(m)+.03)*smoothstep(.75,.2,sqrt(m)); }
         occ=clamp(occ/7.*1.7,0.,1.)*smoothstep(45.,25.,z)*(1.-.75*fig)*(1.-.6*leaf); col*=1.-occ*.62*shade*vec3(1.,.96,.8); }
+      if(uClouds>0.&&!air){ float in0=0.; for(int i=0;i<28;i++){ if(i>=lampN) break; if(lampE[i].z>.5){ vec4 D=lampD[i]; vec3 e=lampP[i].xyz-wp; float cs=cos(D.w), sn=sin(D.w); vec3 b=abs(vec3(-e.x*cs+e.z*sn,-e.y,-e.x*sn-e.z*cs))-D.xyz; in0=max(in0,step(max(b.x,max(b.y,b.z)),.05)); } } // shadows of clouds, but not inside the shops
+        col*=1.-(1.-in0)*uClouds*.34*smoothstep(.5,.6,fbm(wp.xz*.021+vec2(uTime*.022,uTime*.009)))*vec3(1.,.92,.72); }
       if(lampN>0){ vec3 lit=vec3(0.); float rough=.1*(vn(wp.xz*2.3+wp.y)-.5);
         for(int i=0;i<28;i++){ if(i>=lampN) break; vec3 L=lampP[i].xyz, c=lampC[i].rgb, e=L-wp; float R=lampP[i].w, d=length(e); vec4 D=lampD[i], E=lampE[i];
           if(E.z>.5){ // a lit room: even light from the ceiling, a little dimmer in the corners
@@ -208,8 +210,8 @@ export function inkPass() {
       ink*=exp(-pow(min(z,zn)/haze,1.7));
       col=clamp(col,0.,1.); vec3 pencil=col*col*.16+vec3(.045,.025,.06)*mix(.12,1.,uLevel); col=mix(col,pencil,clamp(ink,0.,.88));
       // Pigment: denser where the wash pooled and where the paper is rough.
-      float d=1.+.55*(fbm(g*.011)-.5)+.42*(paper-.5)*(1.-.6*fig); col=clamp(col-(col-col*col)*(d-1.),0.,1.);
-      float l=dot(col,vec3(.3,.59,.11)); col=mix(vec3(l),col,1.16); col=mix(col,vec3(1.,.95,.86),.035); col*=.965+.07*paper;
+      float d=1.+uPaper*(.55*(fbm(g*.011)-.5)+.42*(paper-.5)*(1.-.6*fig)); col=clamp(col-(col-col*col)*(d-1.),0.,1.);
+      float l=dot(col,vec3(.3,.59,.11)); col=mix(vec3(l),col,1.16); col=mix(col,vec3(1.,.95,.86),.035); col*=mix(1.,.965+.07*paper,uPaper);
       // Unpainted paper around the edge of the page.
       vec2 e=min(v,1.-v)*res/px; float m=min(e.x,e.y)+16.*(fbm(g*.022)-.5)+7.*(vn(g*.16)-.5), pg=smoothstep(3.,9.,m-13.*frame+6.); vec3 sheet=vec3(.93,.88,.78)*(.95+.09*paper);
       col=mix(sheet,col*mix(.86,1.,smoothstep(8.,22.,m-13.*frame+6.)),mix(1.,pg,frame));
