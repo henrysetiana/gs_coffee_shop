@@ -25,5 +25,6 @@
 {"id":"my-motor-biru","title":"Motor biru","cat":"My assets","parts":[{"k":"model","ref":"delivery-moped-1aa2ce","p":[0,0,0],"r":[0,0,0],"s":[1,1,1],"colors":{"#3f8a5e":"#3f6f94"},"hide":["cargo"]}]},
 {"id":"my-motor-hitam","title":"Motor hitam","cat":"My assets","parts":[{"k":"model","ref":"delivery-moped-1aa2ce","p":[0,0,0],"r":[0,0,0],"s":[1,1,1],"colors":{"#3f8a5e":"#3a3a3c"},"hide":["cargo"]}]},
 {"id":"my-mobil-putih","title":"Mobil putih","cat":"My assets","parts":[{"k":"model","ref":"compact-hatchback-386417","p":[0,0,0],"r":[0,0,0],"s":[1,1,1],"colors":{"#b58941":"#eeeae0"}}]},
-{"id":"my-mobil-merah","title":"Mobil merah","cat":"My assets","parts":[{"k":"model","ref":"compact-hatchback-386417","p":[0,0,0],"r":[0,0,0],"s":[1,1,1],"colors":{"#b58941":"#a8392c"}}]}
+{"id":"my-mobil-merah","title":"Mobil merah","cat":"My assets","parts":[{"k":"model","ref":"compact-hatchback-386417","p":[0,0,0],"r":[0,0,0],"s":[1,1,1],"colors":{"#b58941":"#a8392c"}}]},
+{"id":"my-jalur-tengah","title":"Jalur menyeberang median","cat":"My assets","parts":[{"k":"box","color":"#d2c7b0","p":[0,0,0],"r":[0,0,0],"s":[2.5,0.1,6.3],"n":"Paving"},{"k":"box","color":"#e2b23f","p":[0,0.1,2.9],"r":[0,0,0],"s":[2.5,0.01,0.35],"n":"Ubin pemandu"},{"k":"box","color":"#e2b23f","p":[0,0.1,-2.9],"r":[0,0,0],"s":[2.5,0.01,0.35],"n":"Ubin pemandu"},{"k":"box","color":"#b9ae98","p":[-1.3,0,0],"r":[0,0,0],"s":[0.12,0.14,6.3],"n":"Tepi"},{"k":"box","color":"#b9ae98","p":[1.3,0,0],"r":[0,0,0],"s":[0.12,0.14,6.3],"n":"Tepi"}]}
 ]

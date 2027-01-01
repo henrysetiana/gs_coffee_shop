@@ -30,10 +30,10 @@ export function createBuilder({ scene, camera, orbit, dom, world, me, clearTrees
       el('div', { className: 'mini' }, el('button', { textContent: a.mine ? 'Edit' : 'Edit copy', onclick: () => edit(a.id) }), a.rig ? el('button', { textContent: me.person === a.id ? 'You' : 'Play as', onclick: async () => { await me.become(a.id); list(); } }) : null));
   }
   function list() {
-    const all = [...library.values()], cats = ['All', 'My assets', ...new Set(all.filter(a => !a.mine).map(a => a.cat)), 'Get more'];
+    const all = [...library.values()], cats = ['All', 'My assets', ...new Set(all.filter(a => !a.mine && a.cat !== 'Hidden').map(a => a.cat)), 'Get more'];
     tabs.replaceChildren(...cats.map(c => el('button', { textContent: c, 'aria-pressed': c === cat, onclick: () => { cat = c; list(); } }))); seen.disconnect();
     if (cat === 'Get more') return more();
-    const show = all.filter(a => (cat === 'All' || (cat === 'My assets' ? a.mine : !a.mine && a.cat === cat)) && (!query || a.title.toLowerCase().includes(query))).sort((a, b) => !!b.mine - !!a.mine);
+    const show = all.filter(a => a.cat !== 'Hidden' && (cat === 'All' || (cat === 'My assets' ? a.mine : !a.mine && a.cat === cat)) && (!query || a.title.toLowerCase().includes(query))).sort((a, b) => !!b.mine - !!a.mine);
     note.textContent = show.length ? 'Click an asset, then click on the map. Hold Shift to place several.' : cat === 'My assets' && !query ? 'Nothing here yet. Press “+ New asset”, or “Edit copy” on any asset.' : 'No assets match.';
     grid.replaceChildren(...show.map(card));
   }

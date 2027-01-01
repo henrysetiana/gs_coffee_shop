@@ -11,7 +11,7 @@ async function ridingClip(name) {
   return new THREE.AnimationClip(name, -1, Object.entries(c.tracks).filter(([, v]) => v.length).map(([bone, v]) => new THREE.QuaternionKeyframeTrack(bone + '.quaternion', c.times, v)));
 }
 
-export async function createPlayer({ scene, camera, world, solid, heightAt, keep, keys, cars, clock }) {
+export async function createPlayer({ scene, camera, world, solid, heightAt, keep, keys, cars, clock, crowd = [] }) {
   const ride = { car: await ridingClip('driving'), bike: await ridingClip('ride') }, UP = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), q = new THREE.Quaternion();
   const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 4, eye: false, on: null, person: null, near: null, seat: null, chair: null };
   const eyes = new THREE.Vector3(), root = me.root = new THREE.Group(); root.visible = false; scene.add(root);
@@ -29,7 +29,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
 
   // ---------- collision ----------
   const wall = (x, z, r, skip) => solid(x, z) || world.solid(x, z, 0, skip) || (r && (solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r) || world.solid(x, z, r, skip)));
-  const carHit = (x, z, r) => cars.find(c => Math.hypot(c.x - x, c.z - z) < r + 1.5);
+  const carHit = (x, z, r) => cars.find(c => Math.hypot(c.x - x, c.z - z) < r + 1.5) || crowd.find(p => Math.hypot(p.x - x, p.z - z) < .4);
   const free = (x, z) => !wall(x, z, .32);
   /** Points around the outline of a vehicle. */
   function boxHits(it, x, z, h) {

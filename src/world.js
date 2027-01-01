@@ -27,7 +27,7 @@ export async function createWorld(scene) {
     remove(it) { it.gone = true; it.obj?.removeFromParent(); const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); },
     refresh: id => Promise.all(items.filter(i => i.a === id).map(world.attach)).then(world.settle),
     /** Every chair on the map: where it is, how high, and which way it faces. */
-    seats() { const out = []; for (const it of items) if (it.obj && it.seats?.length) { const o = it.obj, s = o.scale.x, c = Math.cos(o.rotation.y), n = Math.sin(o.rotation.y); for (const [x, y, z, a] of it.seats) out.push({ x: o.position.x + (x * c + z * n) * s, z: o.position.z + (z * c - x * n) * s, y: o.position.y, top: y * s, h: o.rotation.y + a, by: items.find(p => p.seated?.it === it && p.seated.x === x && p.seated.z === z), it, k: [x, z] }); } return out; },
+    seats() { const out = []; for (const it of items) if (it.obj && it.seats?.length) { const o = it.obj, s = o.scale.x, c = Math.cos(o.rotation.y), n = Math.sin(o.rotation.y); for (const [x, y, z, a] of it.seats) out.push({ x: o.position.x + (x * c + z * n) * s, z: o.position.z + (z * c - x * n) * s, y: o.position.y, top: y * s, h: o.rotation.y + a, by: items.find(p => p.seated?.it === it && p.seated.x === x && p.seated.z === z && !p.out), it, k: [x, z] }); } return out; },
     /** How far to move a person of this size up so that they rest on a seat. */
     lift: (top, size) => top + (SIT.above - SIT.hip) * size,
     /** People standing at a chair sit down on it; people moved away from one stand up. */
@@ -41,8 +41,8 @@ export async function createWorld(scene) {
     data: () => [...away, ...items.map(({ a, x, y, z, r, s }) => ({ a, x: round(x), y: round(y), z: round(z), r: round(r), s: round(s) }))],
     async restore(list) { [...items].forEach(world.remove); away = list.filter(d => !near(d)); await Promise.all(list.filter(near).map(world.add)); world.settle(); },
     save() { clearTimeout(timer); status('Saving…'); timer = setTimeout(async () => { try { await save('scene', world.data()); status('Saved'); } catch (e) { status('Not saved: ' + e.message); } }, 400); },
-    /** Is there something solid within r metres of this point? */
-    solid: (x, z, r = 0, skip) => items.find(it => it !== skip && it.obj?.position.y < 1.5 && within(it, 'walls', x, z, r)?.length),
+    /** Is there something solid within r metres of this point? `still`: leave out whoever can walk away. */
+    solid: (x, z, r = 0, skip, still) => items.find(it => it !== skip && it.obj?.position.y < 1.5 && it.obj.visible && !(still && it.mixers?.length) && within(it, 'walls', x, z, r)?.length),
     /** Height of the highest floor, kerb or paving at a point that can be stepped onto from height y. */
     floorAt(x, z, y = 0) { let h = 0; for (const it of items) for (const f of within(it, 'floors', x, z) || []) { const t = it.obj.position.y + f[5] * it.obj.scale.x; if (t > h && t < y + .4) h = t; } return h; },
     /** Height of the highest roof or canopy over a point, 0 for open sky. */
@@ -52,7 +52,7 @@ export async function createWorld(scene) {
     /** Does paving or a building of the scene cover this point? */
     covers: (x, z) => items.some(it => within(it, 'floors', x, z, .5)?.length || it.foot && it.rooms?.length && within(it, 'rooms', x, z)?.length),
     /** `you` is the player on the street: people look at them and react. */
-    update(dt, cam, you) { for (const it of items) if (it.mixers?.length && it.obj.position.distanceToSquared(cam) < 8100) { it.mixers.forEach(m => m.update(dt)); let look = null; const p = it.obj.position; if (you) { const dx = you.x - p.x, dz = you.z - p.z, d = Math.hypot(dx, dz); if (d < 5) { const a = Math.atan2(dx, dz) - it.obj.rotation.y; look = Math.atan2(Math.sin(a), Math.cos(a)); } it.moods.forEach(q => q.m.meet(d, Math.abs(you.v), !!you.on)); } it.moods.forEach(q => q.m.update(dt, look)); } },
+    update(dt, cam, you) { for (const it of items) if (it.mixers?.length && it.obj.visible && it.obj.position.distanceToSquared(cam) < 8100) { it.mixers.forEach(m => m.update(dt)); let look = null; const p = it.obj.position; if (you) { const dx = you.x - p.x, dz = you.z - p.z, d = Math.hypot(dx, dz); if (d < 5) { const a = Math.atan2(dx, dz) - it.obj.rotation.y; look = Math.atan2(Math.sin(a), Math.cos(a)); } it.moods.forEach(q => q.m.meet(d, Math.abs(you.v), !!you.on)); } it.moods.forEach(q => q.m.update(dt, look)); } },
   };
   await world.restore((await load('scene', '/data/scene.json')).filter(d => d && typeof d.a === 'string' && [d.x, d.z].every(Number.isFinite)));
   return world;

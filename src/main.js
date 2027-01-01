@@ -13,6 +13,7 @@ import { clockView, createClock } from './clock.js';
 import { createSky, createWeather } from './sky.js';
 import { createRain } from './rain.js';
 import { createLampShadows } from './shadows.js';
+import { createPeople } from './people.js';
 
 const $ = id => document.getElementById(id);
 const res = await fetch('/data/map.json');
@@ -75,8 +76,10 @@ meadow(scene, FOCUS, (x, z) => !solid(x, z) && !onRoad(x, z) && !paved.some(p =>
 const orbit = new MapControls(camera, renderer.domElement); Object.assign(orbit, { enableDamping: true, dampingFactor: .08, maxPolarAngle: 1.5, minDistance: 15, maxDistance: 330, zoomToCursor: true });
 let walking = false, held = null; const keys = {}, letGo = () => { for (const k in keys) keys[k] = false; held = null; }, keep = (x, z) => { const X = x - map.cx, Z = z - map.cz, k = Math.min(1, (map.radius - 8) / (Math.hypot(X, Z) || 1)); return [map.cx + X * k, map.cz + Z * k]; };
 function look(x, z, dist = 330, from = [-.45, .8]) { orbit.target.set(x, 0, z); camera.position.set(x + dist * from[0], dist * .6, z + dist * from[1]); orbit.update(); }
-const me = await createPlayer({ scene, camera, world, solid, heightAt: (x, z) => hit(x, z)?.h || 0, keep, keys, cars: street.cars, clock });
-const shadows = createLampShadows({ renderer, scene, ink, roots: () => [world.root, me.root] }); renderer.shadowMap.autoUpdate = false; let drawn = 0;
+const crowd = []; // people who are walking about
+const me = await createPlayer({ crowd, scene, camera, world, solid, heightAt: (x, z) => hit(x, z)?.h || 0, keep, keys, cars: street.cars, clock });
+const shadows = createLampShadows({ renderer, scene, ink, roots: () => [world.root, me.root, people.root] }); renderer.shadowMap.autoUpdate = false; let drawn = 0;
+const people = await createPeople({ scene, world, cars: street.cars, clock, weather, me, camera, crowd });
 const sky = createSky({ shadows, scene, ink, renderer, clock, weather, world, cars: street.cars, me }), { sun, dir: SUN } = sky, showClock = clockView(clock, weather), rain = createRain(scene, (x, z) => Math.max(world.roof(x, z), hit(x, z)?.h || 0)), drop = new THREE.Color();
 const MAP_HELP = 'Drag to move · right-drag to turn · scroll to zoom';
 function setWalk(on, x = orbit.target.x, z = orbit.target.z) {
@@ -92,7 +95,7 @@ function hud() {
   say('speed', it ? `${Math.round(Math.abs(me.v) * 3.6)} km/h` : ''); say('prompt', it ? Math.abs(me.v) < 4 ? `E – get off the ${name(it)}` : '' : me.seat ? 'E – stand up · 10 min pass' : me.chair ? 'E – sit down' : me.near ? `E – ride the ${name(me.near)}` : '');
   say('help', it ? 'W S to drive · A D to steer · Space to brake · drag to look · V first person' : 'W A S D to walk · Shift to run · Space to jump · 1–9 expressions · drag to look · V first person');
 }
-const build = createBuilder({ clearTrees, scene, camera, orbit, dom: renderer.domElement, world, me, blocked, onOpen: () => { clock.begin('build', 'Building'); if (walking) { setWalk(false); look(me.x, me.z, 38); } }, onClose: () => { clock.cancel('build'); $('help').textContent = MAP_HELP; } });
+const build = createBuilder({ clearTrees, scene, camera, orbit, dom: renderer.domElement, world, me, blocked, onOpen: () => { clock.begin('build', 'Building'); people.hold(true); if (walking) { setWalk(false); look(me.x, me.z, 38); } }, onClose: () => { clock.cancel('build'); people.hold(false); $('help').textContent = MAP_HELP; } });
 $('mode').onclick = e => { setWalk(!walking); e.target.blur(); };
 $('go').onchange = e => { const p = places[e.target.value]; if (p) walking ? setWalk(true, p.x, p.z) : look(p.x, p.z, p.dist, p.from); e.target.value = ''; e.target.blur(); };
 $('names').onclick = e => { const h = $('labels').toggleAttribute('hidden'); e.target.textContent = h ? 'Show names' : 'Hide names'; e.target.setAttribute('aria-pressed', !h); e.target.blur(); };
@@ -114,13 +117,13 @@ function step(dt) {
     me.update(dt); hud();
   } else { orbit.update(); const t = orbit.target, [kx, kz] = keep(t.x, t.z), cx = kx - t.x, cz = kz - t.z; t.x += cx; t.z += cz; t.y = 0; camera.position.x += cx; camera.position.z += cz; camera.position.y = Math.max(4, camera.position.y); }
   const alt = camera.position.y; camera.near = walking ? .2 : Math.max(1, alt * .06); camera.far = walking ? 4000 : 9000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
-  clock.update(dt); weather.update(dt, sky.snap); sky.update(dt, camera.position, sky.snap); sky.snap = false; showClock();
+  clock.update(dt); weather.update(dt, sky.snap); sky.update(dt, camera.position, sky.snap); if (Math.abs(clock.minutes - lastMinute) > 45) people.jump(); lastMinute = clock.minutes; sky.snap = false; showClock();
   // Shadow box follows the view, snapped to texels so edges do not crawl.
   const dir = camera.getWorldDirection(new THREE.Vector3()), R = walking ? 80 : Math.min(1500, Math.max(150, camera.position.distanceTo(orbit.target) * 1.15)), c = walking ? new THREE.Vector3(me.x, 0, me.z).addScaledVector(dir, 45) : orbit.target.clone();
   const tx = R * 2 / 4096 * 8; c.set(Math.round(c.x / tx) * tx, 0, Math.round(c.z / tx) * tx); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 1500);
   const sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 50; sc.far = 3600; sun.shadow.bias = -Math.max(.05, R * .0012) / 3550; sun.shadow.normalBias = Math.max(.03, R * .0007); sc.updateProjectionMatrix(); }
   rain.update(dt, camera.position, dir, weather.mix.rain, drop.copy(sky.colors.haze).multiplyScalar(1.25).addScalar(.05));
-  street.step(dt, walking ? me : null); world.update(dt, camera.position, walking ? me : null); build.update();
+  street.step(dt, walking ? me : null, people.crossing); world.update(dt, camera.position, walking ? me : null); people.update(dt); build.update();
 }
 const v3 = new THREE.Vector3();
 function drawLabels() {
@@ -132,11 +135,11 @@ function render() {
   renderer.shadowMap.needsUpdate = drawn++ % 2 === 0; // the sun's shadows follow every other frame, lamps take turns
   renderer.setRenderTarget(rt); MASK.value = 1; renderer.render(scene, camera); MASK.value = 0; stats = { ...renderer.info.render }; shadows.render(2, last); renderer.setRenderTarget(null); renderer.render(qs, qc); drawLabels();
 }
-let stats = {}, last = performance.now(), frames = 0, since = last;
+let lastMinute = clock.minutes, stats = {}, last = performance.now(), frames = 0, since = last;
 const start = places[0] || { x: 0, z: 0 }; look(start.x, start.z, start.dist || 380, start.from); $('help').textContent = MAP_HELP;
 $('labels').style.cssText = ''; document.head.append(Object.assign(document.createElement('style'), { textContent: '#labels[hidden]{display:none}' }));
 renderer.setAnimationLoop(t => { const real = Math.min(1, (t - last) / 1000), dt = Math.min(.05, real); last = t; frames++; if (t - since > 500) { const f = Math.round(frames * 1000 / (t - since)); frames = 0; since = t; say('fps', f + ' fps'); $('fps').dataset.slow = f < 30; }
   if (real > dt) clock.update(real - dt); // the clock keeps real time even when drawing is slow
   TIME.value = t / 1000; step(Math.max(0, dt)); render(); });
 $('load').remove();
-if (import.meta.env.DEV) window.game = { ink, keys, clock, weather, sky, look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, build, library, instance, TIME, cars: street.cars, nearestStreet, step };
+if (import.meta.env.DEV) window.game = { ink, keys, clock, weather, sky, look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, people, build, library, instance, TIME, cars: street.cars, nearestStreet, step };
