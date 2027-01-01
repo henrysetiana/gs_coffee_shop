@@ -11,7 +11,7 @@ The look is a hand-drawn picture book: gouache dabs, coloured-pencil lines, wate
 
 - `src/focus.js` – the small area being polished now. Raise `r` (metres) or move `x`, `z` to open more of the city. Placed objects outside it are hidden but stay in `scene.json`.
 - `src/style.js` – `sketchMaterial` (paint, shade, pencil strokes) and `inkPass` (dabs, lines, sky, paper).
-- `src/chibi.js` – the people. Four lists mix freely: `SHAPES` (face shapes: oval, round, square, heart, diamond, long, pear), `OUTFITS` (each with a female and a male cut), `HAIR` and `EXTRAS`. `CAST` combines them into the people in the library; add a line there for a new person.
+- `src/chibi.js` – the people. Four lists mix freely: `SHAPES` (face shapes: oval, round, square, pear), `OUTFITS` (each with a female and a male cut), `HAIR` and `EXTRAS`. `CAST` combines them into the people in the library; add a line there for a new person.
 - `src/face.js` – painted eyes and mouths, the list of `MOODS`, and how people react to you. Keys 1–9 in Play mode set your own expression.
 - `src/clock.js` – game time (`SPEED`: one game minute per real second). An action stops the clock with `clock.begin('name')`; `clock.done('name')` starts it again and skips ahead by the minutes listed in `ACTIONS`.
 - `src/sky.js` – the colours and light of every hour (`HOURS`), the kinds of `WEATHER`, and when lamps and shops (`CLOSES`) switch on and off. Lamps of a model are listed in `MODEL_LAMPS` in `src/assets.js`; workshop parts painted `#fff3cf` (ceiling lamp), `#ffe2a0` (bulb) or `#f0c778` (window) light up by themselves.
