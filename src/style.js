@@ -135,11 +135,16 @@ export function inkPass() {
     depthTest: false, depthWrite: false,
     uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 1 }, iPV: { value: new THREE.Matrix4() }, cam: { value: new THREE.Vector3() }, haze: { value: 4500 }, px: { value: 1 }, uTime: TIME, boil: { value: 1 }, frame: { value: 0 },
       ...Object.fromEntries(Object.entries({ uZen: '#7cbce7', uHor: '#e7f3f3', uGlow: '#ffeedb', uCloud: '#fffcf3', uShade: '#ced7ec', uHaze: '#e7f2e7' }).map(([k, v]) => [k, { value: new THREE.Color(v) }])), uSun: { value: new THREE.Vector3(-.5, .7, .4) }, uMoon: { value: new THREE.Vector3(0, -1, 0) }, uLevel: { value: 1 }, uNight: { value: 0 }, uWet: LIT.wet, uEdge: { value: .56 }, uRain: { value: 0 }, uHeat: { value: 0 }, uWin: { value: 0 },
-      lampN: { value: 0 }, lampP: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, lampC: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) } },
+      lampN: { value: 0 }, lampP: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampC: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampD: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampE: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, tL: { value: null }, shade: { value: 1 } },
     vertexShader: 'varying vec2 v0; void main(){ v0=uv; gl_Position=vec4(position.xy,0.,1.); }',
     fragmentShader: NOISE + /* glsl */`
-    varying vec2 v0; uniform sampler2D tC,tD; uniform vec2 res; uniform float near,far,haze,px,uTime,boil,frame; uniform mat4 iPV; uniform vec3 cam,uZen,uHor,uGlow,uCloud,uShade,uHaze,uSun,uMoon; uniform float uWet,uLevel,uNight,uEdge,uRain,uHeat,uWin; uniform int lampN; uniform vec4 lampP[24]; uniform vec3 lampC[24];
+    varying vec2 v0; uniform sampler2D tC,tD; uniform vec2 res; uniform float near,far,haze,px,uTime,boil,frame; uniform mat4 iPV; uniform vec3 cam,uZen,uHor,uGlow,uCloud,uShade,uHaze,uSun,uMoon; uniform float uWet,uLevel,uNight,uEdge,uRain,uHeat,uWin; uniform int lampN; uniform vec4 lampP[28],lampC[28],lampD[28],lampE[28]; uniform mat4 lampM[6]; uniform highp sampler2D tL; uniform float shade;
     float iz(vec2 p){ float d=texture2D(tD,p).x; return (far-d*(far-near))/(far*near); } // 1/z: affine on planes, so its 2nd difference is zero except at creases
+    vec3 at3(vec2 p){ vec4 f=iPV*vec4(p*2.-1.,1.,1.); return cam+(f.xyz/f.w-cam)/(iz(p)*far); } // the point in the world behind a pixel
+    /** How much of a lamp reaches p: 8 soft samples in its tile of the shadow picture. */
+    float lampShadow(int k,vec3 p,float turn){ vec4 q=lampM[k]*vec4(p,1.); if(q.w<=0.) return 1.; vec3 c=q.xyz/q.w*.5+.5; if(min(c.x,c.y)<.012||max(c.x,c.y)>.988||c.z>1.) return 1.;
+      vec2 o=vec2(mod(float(k),3.),floor(float(k)/3.)); float s=0.; for(int i=0;i<8;i++){ float a=float(i)*2.4+turn, r=.0062*sqrt((float(i)+.4)/8.); s+=step(c.z,texture2D(tL,(o+clamp(c.xy+vec2(cos(a),sin(a))*r,.004,.996))/vec2(3.,2.)).x); }
+      return s/8.; }
     float edge(vec2 p,float w){ p=(floor(p*res)+.5)/res; float c=iz(p); vec2 ox=vec2(w/res.x,0.),oy=vec2(0.,w/res.y); return max(abs(iz(p+ox)+iz(p-ox)-2.*c),abs(iz(p+oy)+iz(p-oy)-2.*c))/c; }
     /** Smooth flat dabs with crisp borders, like gouache. */
     vec3 dabs(vec2 p){
@@ -179,12 +184,23 @@ export function inkPass() {
       float a=smoothstep(.0045,.02,edge(v+w1*2.4,max(1.,floor(px+.5)))), b=smoothstep(.007,.04,edge(v+w2*7.+t*1.1,max(1.,floor(px+.5))))*.7;
       float ink=max(a*(.72+.5*vn(g*.07)),b*vn(g*.05+9.))*far1*pen; ink*=.62+.55*smoothstep(.2,.6,paper);
       vec4 f=iPV*vec4(v*2.-1.,1.,1.); vec3 rd=normalize(f.xyz/f.w-cam);
-      bool air=dRaw>=.999999; vec4 wq=iPV*vec4(v*2.-1.,dRaw*2.-1.,1.); vec3 wp=wq.xyz/wq.w, halo=vec3(0.); float dist=air?1e5:length(wp-cam);
-      if(lampN>0){ vec3 lit=vec3(0.); float rough=.16*(vn(wp.xz*2.3+wp.y)-.5); // lamps: a pool of light laid on in a few washes, and a glow around the lamp itself
-        for(int i=0;i<24;i++){ if(i>=lampN) break; vec3 L=lampP[i].xyz, c=lampC[i], p=L-cam, e=wp-L; float R=lampP[i].w, k=max(0.,1.-length(e)/R+rough*.5); k=mix(k,floor(k*5.+.5)/5.,.35); if(!air) lit+=c*k*(.35+k)*1.9;
-          float s=dot(p,rd), m=dot(p,p)-s*s, w=.16+.012*s+.25*uRain; if(s>0.&&s<dist+.4) halo+=c*(exp(-m/(w*w))*.38+exp(-m/(w*w*9.))*.1);
-          if(uWet>.01&&!air&&abs(wp.y)<.12){ p.y=-L.y-cam.y; s=dot(p,rd); vec3 o=p-rd*s; if(s>0.) halo+=c*exp(-(dot(o.xz,o.xz)+o.y*o.y*.035)/(.05+.0009*s*s))*.5*uWet*smoothstep(.3,.62,vn(wp.xz*vec2(3.1,3.7)+uTime*.6)); } } // lamps mirrored in the wet street
-        lit/=1.+.3*max(lit.r,max(lit.g,lit.b)); col*=1.+lit*(1.-.75*sgn)*(2.3/max(uLevel,.3)); float hi=max(col.r,max(col.g,col.b)); col*=hi>.6?(.6+.4*(1.-exp(-(hi-.6)*2.5)))/hi:1.; }
+      bool air=dRaw>=.999999; vec3 wp=air?cam+rd*1e5:at3(v), halo=vec3(0.), N=vec3(0.,1.,0.); float dist=length(wp-cam), turn=h21(gl_FragCoord.xy)*6.283;
+      if(!air&&(lampN>0||shade>0.&&z<45.)){ // which way the surface faces, from its neighbours; the closer neighbour on each side avoids outlines
+        vec2 e=1./res; vec3 l=at3(v-vec2(e.x,0.)), r=at3(v+vec2(e.x,0.)), d=at3(v-vec2(0.,e.y)), u=at3(v+vec2(0.,e.y)); vec3 dx=dot(l-wp,l-wp)<dot(r-wp,r-wp)?wp-l:r-wp, dy=dot(d-wp,d-wp)<dot(u-wp,u-wp)?wp-d:u-wp; N=normalize(cross(dx,dy)+vec3(0.,1e-9,0.)); }
+      if(shade>0.&&!air&&z<45.){ // soft shade where things touch: under cars, tables and feet
+        float occ=0., R=clamp(.34*res.y/(z*1.15),3.,90.*px); for(int i=0;i<7;i++){ float a=float(i)*2.4+turn, r=R*sqrt((float(i)+.5)/7.); vec3 o=at3(v+vec2(cos(a),sin(a))*r/res)-wp; float m=dot(o,o); occ+=max(0.,dot(o,N)-.02-.002*z)/(sqrt(m)+.03)*smoothstep(.75,.2,sqrt(m)); }
+        occ=clamp(occ/7.*1.7,0.,1.)*smoothstep(45.,25.,z)*(1.-.75*fig)*(1.-.6*leaf); col*=1.-occ*.62*shade*vec3(1.,.96,.8); }
+      if(lampN>0){ vec3 lit=vec3(0.); float rough=.1*(vn(wp.xz*2.3+wp.y)-.5);
+        for(int i=0;i<28;i++){ if(i>=lampN) break; vec3 L=lampP[i].xyz, c=lampC[i].rgb, e=L-wp; float R=lampP[i].w, d=length(e); vec4 D=lampD[i], E=lampE[i];
+          if(E.z>.5){ // a lit room: even light from the ceiling, a little dimmer in the corners
+            if(!air){ float cs=cos(D.w), sn=sin(D.w); vec3 q=vec3(-e.x*cs+e.z*sn,-e.y,-e.x*sn-e.z*cs), b=abs(q)-D.xyz; float in1=1.-smoothstep(-.06,.06,max(b.x,max(b.y,b.z))); vec2 k=q.xz/D.xz; lit+=c*in1*(.52+.34*max(N.y,0.)+.14*(1.-abs(N.y)))*(1.-.3*dot(k,k)*.5)*1.25; }
+            continue; }
+          if(!air&&d<R){ vec3 l=e/max(d,.001); float cone=smoothstep(D.w,mix(D.w,1.,.85),dot(-l,D.xyz)); if(cone>.002){ float q=d/R, fall=(1.-q*q*q*q); fall*=fall/(1.+7.*q*q); float nl=mix(clamp((dot(N,l)+.15)/1.15,0.,1.),.7,.65*fig+.5*leaf), k=cone*fall*nl;
+            if(E.x>=0.&&k>.004) k*=mix(1.,lampShadow(int(E.x+.5),wp+N*.035+l*.03,turn),.94*E.w); lit+=c*k*(1.+rough); } }
+          if(lampC[i].w>0.){ vec3 p=L-cam; float s=dot(p,rd), m=dot(p,p)-s*s, w=.11+.009*s+.14*uRain; if(s>0.&&s<dist+.4) halo+=c*lampC[i].w*(exp(-m/(w*w))*.42+exp(-m/(w*w*10.))*.07);
+            if(E.y>0.){ float ax=dot(rd,D.xyz), t=dot(p,D.xyz), den=max(1.-ax*ax,.02), sv=max((dot(p,rd)-ax*t)/den,0.); sv=min(sv,dist); vec3 g3=rd*sv-p; float hh=dot(g3,D.xyz), rr=length(g3-D.xyz*hh); if(hh>0.) halo+=c*E.y*(.0035+.005*uRain)*smoothstep(hh*.62+.15,0.,rr)*smoothstep(9.,0.,hh); } // the cone itself, just visible in the air
+            if(uWet>.01&&!air&&abs(wp.y)<.12){ p.y=-L.y-cam.y; s=dot(p,rd); vec3 o=p-rd*s; if(s>0.) halo+=c*lampC[i].w*exp(-(dot(o.xz,o.xz)+o.y*o.y*.035)/(.05+.0009*s*s))*.6*uWet*smoothstep(.3,.62,vn(wp.xz*vec2(3.1,3.7)+uTime*.6)); } } } // lamps mirrored in the wet street
+        lit/=1.+.25*max(lit.r,max(lit.g,lit.b)); col*=1.+lit*(1.-.75*sgn)*(2.8/max(uLevel,.3))*mix(vec3(1.),vec3(1.16,1.07,.68),uNight); float hi=max(col.r,max(col.g,col.b)); col*=hi>.6?(.6+.4*(1.-exp(-(hi-.6)*2.5)))/hi:1.; }
       if(air){ vec3 s=sky(normalize(rd+vec3(w1.x,w1.y,0.)*2.)); col=mix(s,raw.rgb,clamp((1.-raw.a)*1.1,0.,1.)*step(raw.a,.97)); } else { float hz=1.-exp(-pow(z/haze,1.7)); col=mix(col,uHaze,hz*.9); }
       col+=halo*(1.-.4*fig);
       if(uRain>.01){ float a=g.x+g.y*.09, k=vn(vec2(a*.5,g.y*.018+uTime*9.)), b=vn(vec2(a*.23+50.,g.y*.01+uTime*6.5)); float s=(smoothstep(.72,.86,k)*.6+smoothstep(.74,.86,b)*.5)*uRain*smoothstep(7.,30.,air?60.:z); col=mix(col,uHaze*1.12+.03,s*.34); } // rain further away

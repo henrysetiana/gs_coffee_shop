@@ -11,12 +11,12 @@ h1{font-size:21px;margin:0;background:#fff9ea;border:2.5px solid #33291f;border-
 select,button{font:inherit;font-size:14px;color:inherit;background:#fff9ea;border:2px solid #33291f;border-radius:10px 13px 9px 12px;padding:4px 10px;cursor:pointer}
 button:hover,select:hover{background:#ffe6ad}:focus-visible{outline:3px solid #c8553d}
 .row{display:flex;gap:8px;flex-wrap:wrap}
-#help,#credit{position:fixed;bottom:8px;font-size:12px;background:#fff9eacc;padding:2px 9px;border-radius:8px}#help{left:14px;max-width:62vw}#credit{right:10px}#credit a{color:inherit}
+#fps{position:fixed;right:14px;bottom:36px;font-size:13px;min-width:62px;text-align:center;background:#fff9eacc;padding:2px 9px;border-radius:8px;font-variant-numeric:tabular-nums;pointer-events:none}#fps[data-slow=true]{color:#a32f1c}#help,#credit{position:fixed;bottom:8px;font-size:12px;background:#fff9eacc;padding:2px 9px;border-radius:8px}#help{left:14px;max-width:62vw}#credit{right:10px}#credit a{color:inherit}
 #load{position:fixed;inset:0;display:grid;place-items:center;font-size:24px;background:#f3ead7}
 @media(max-width:900px){#credit{right:0;left:0;bottom:0;border-radius:0;font-size:10px;text-align:center}#help{bottom:26px;max-width:92vw;font-size:11px}}
 </style></head><body>
 <div id="labels"></div>
 <div id="ui"><h1>Gading Serpong</h1><div class="row"><select id="go" aria-label="Go to place"></select><button id="mode">Play</button><button id="build" aria-pressed="false">Build</button><button id="names" aria-pressed="true">Hide names</button></div></div>
-<div id="hud" hidden><div id="speed"></div><div id="prompt" role="status"></div></div><div id="help"></div><div id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, Overture Maps, Google Open Buildings · models by <a href="https://polyfork.dev" target="_blank" rel="noopener">Polyfork</a> (CC BY 4.0)</div>
+<div id="fps" title="Pictures drawn per second"></div><div id="hud" hidden><div id="speed"></div><div id="prompt" role="status"></div></div><div id="help"></div><div id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, Overture Maps, Google Open Buildings · models by <a href="https://polyfork.dev" target="_blank" rel="noopener">Polyfork</a> (CC BY 4.0)</div>
 <div id="load">Sketching the city…</div>
 <script type="module" src="/src/main.js"></script></body></html>

@@ -31,3 +31,4 @@ fieldset{border:1.5px solid #b8a888;border-radius:9px;margin:0;padding:4px 8px 8
 .plus{position:absolute;right:100%;top:8px;margin-right:8px;white-space:nowrap;font-weight:700;color:#33291f;background:#ffe6ad;border:2px solid #33291f;border-radius:10px 13px 9px 12px;padding:1px 9px 3px;opacity:0;pointer-events:none}.plus.go{animation:plus 2.4s ease-out}
 @keyframes plus{0%{opacity:0;transform:translateY(10px)}12%,70%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-10px)}}
 @media(max-width:1000px){#sky-ui,.building #sky-ui,.building:has(#inspector:not([hidden])) #sky-ui{top:108px;left:14px;right:auto;align-items:flex-start}.plus{right:auto;left:100%;margin:0 0 0 8px}}
+.building #fps{right:364px}

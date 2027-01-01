@@ -15,6 +15,7 @@ The look is a hand-drawn picture book: gouache dabs, coloured-pencil lines, wate
 - `src/face.js` – painted eyes and mouths, the list of `MOODS`, and how people react to you. Keys 1–9 in Play mode set your own expression.
 - `src/clock.js` – game time (`SPEED`: one game minute per real second). An action stops the clock with `clock.begin('name')`; `clock.done('name')` starts it again and skips ahead by the minutes listed in `ACTIONS`.
 - `src/sky.js` – the colours and light of every hour (`HOURS`), the kinds of `WEATHER`, and when lamps and shops (`CLOSES`) switch on and off. Lamps of a model are listed in `MODEL_LAMPS` in `src/assets.js`; workshop parts painted `#fff3cf` (ceiling lamp), `#ffe2a0` (bulb) or `#f0c778` (window) light up by themselves.
+- `src/shadows.js` – soft shadows for the 6 lamps nearest to you; two are redrawn per frame. A lamp in `MODEL_LAMPS` has a place, direction and cone angle, and `cast: true` if it throws shadows.
 - `src/rain.js` – raindrops and splashes, kept out from under roofs.
 - Chairs and benches: place a person on one in Build and they sit down; in Play, press E next to one. Sizes that fit the characters are in `FIT`, and places to sit in `SEATS`, both in `src/assets.js`.
 - `/cast.html` on the dev server – everyone up close with every expression, and a mixer to try any outfit, hair, colours and extra together.

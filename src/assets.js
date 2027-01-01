@@ -15,13 +15,26 @@ export const save = async (name, list) => DEV ? post('save/' + name, list) : loc
 export const load = async (name, file) => (!DEV && JSON.parse(localStorage.getItem('gs-' + name) || 'null')) || json(file, []);
 
 // Paint that shines: ceiling lamps, hanging bulbs, lit windows (plain glass by day), the head of the street light.
-const GLOW = [['#fff3cf', 'x'], ['#ffe2a0', 'x'], ['#f0c778', 'x', '#5f8f98'], ['#f0efee', 'x']];
-// Lamps that light up what is around them: [x, y, z, reach in metres, colour, strength, shop whose hours they keep].
-const WARM = '#ffc27a', BULB = { '#fff3cf': [4.6, WARM, 1.1], '#ffe2a0': [3.6, '#ffc98a', .5, 'kopi'] }, MODEL_LAMPS = { 'avenue-street-light': [[0, 9, 2.2, 15, '#ffd79a', 1.6], [0, 3.2, 2.6, 6.5, '#ffd79a', .9]], 'kyoto-drinks-vending-machine': [[0, 1.1, .9, 2.8, '#dff1ff', .8]], 'mumbai-vada-pav-cart': [[.1, 1.75, .2, 3, WARM, .8]], 'manila-fish-ball-cart': [[0, 1.6, 0, 2.8, WARM, .8]], 'coffee-kiosk': [[0, 2.5, 1.6, 5, WARM, .9]], 'campus-coffee-kiosk': [[0, 2.3, 1.1, 4, WARM, .9]], 'food-truck': [[1.6, 2.2, 0, 4, WARM, .8]], 'bus-stop-shelter': [[0, 2.3, .2, 4, '#e8f2ff', .7]] };
-function lampsIn(id, parts, root) {
-  const out = [], f = fit(id), m = Object.keys(MODEL_LAMPS).find(n => id.startsWith(n)); if (m) for (const [x, y, z, r, ...o] of MODEL_LAMPS[m]) out.push([x * f[0], y * f[1], z * f[2], r, ...o]);
-  parts?.forEach(p => { const b = SHAPES[p.k] && BULB[p.color]; if (b) out.push([p.p[0], p.p[1] - .1, p.p[2], ...b]); });
-  const shop = /^my-ruko-(\w+)/.exec(id)?.[1]; if (shop && shop !== 'sewa') { const w = (root.max.x - root.min.x) / 2; for (const x of w > 4 ? [-w / 2, w / 2] : [0]) out.push([x, 2.6, -3, 6, '#ffe2b8', 1.25, shop === 'toserba' ? 'always' : shop]); }
+const GLOW = [['#fff3cf', 'x'], ['#ffe2a0', 'x'], ['#f0c778', 'x', '#5f8f98'], ['#f0efee', 'x'], ['#f0f3f5', 'x'], ['#eaeded', 'x'], ['#fff4d1', 'y'], ['#fff4d3', 'x']]; // the last two: ceiling panels of shops with opening hours, and of one that never closes
+// Lamps shine from the lamp itself, in a cone: where it is, reach in metres, colour, strength, direction, half angle in degrees.
+// halo = glow around a bulb you can see, beam = faint cone in the air, cast = throws shadows.
+const WARM = '#ffc98c', DOWN = [0, -1, 0], lamp = (at, r, col, power, dir, angle, more) => ({ at, r, col, power, dir, cos: Math.cos(angle * Math.PI / 180), ...more });
+const BULB = { '#fff3cf': p => lamp([p[0], p[1] - .02, p[2]], 5.6, WARM, 3, DOWN, 76, { halo: .45, cast: true }), '#ffe2a0': p => lamp([p[0], p[1] - .03, p[2]], 4.6, '#ffc080', 2.6, DOWN, 60, { halo: .6, cast: true, shop: 'kopi' }) };
+const MODEL_LAMPS = {
+  'avenue-street-light': [lamp([0, 8.94, 2.2], 19, '#ffd9a0', 4.6, [0, -1, .06], 60, { halo: 1, beam: 1, cast: true })],
+  'kyoto-drinks-vending-machine': [lamp([0, 1.15, .42], 3.6, '#dcecff', 2.2, [0, -.25, 1], 80)],
+  'mumbai-vada-pav-cart': [lamp([.1, 1.86, .1], 3.4, WARM, 2.2, DOWN, 72)], 'manila-fish-ball-cart': [lamp([0, 1.66, 0], 3.4, WARM, 2.2, DOWN, 72)],
+  'coffee-kiosk': [lamp([0, 2.8, 1.4], 5, WARM, 2.8, DOWN, 75)], 'campus-coffee-kiosk': [lamp([0, 2.25, .9], 4, WARM, 2.6, DOWN, 75)], 'food-truck': [lamp([1.9, 2.4, 0], 4, WARM, 2.4, [.5, -1, 0], 75)], 'bus-stop-shelter': [lamp([0, 2.3, .1], 4.8, '#e8f2ff', 2.6, DOWN, 75, { cast: true })],
+};
+function lampsIn(id, parts, box) {
+  const out = [], f = fit(id), m = Object.keys(MODEL_LAMPS).find(n => id.startsWith(n)); if (m) for (const l of MODEL_LAMPS[m]) out.push({ ...l, at: l.at.map((v, i) => v * f[i]) });
+  parts?.forEach(p => { const b = SHAPES[p.k] && BULB[p.color]; if (b) out.push(b(p.p)); });
+  // A shop: its room is lit evenly from the ceiling, and light falls out through the front.
+  const shop = /^my-ruko-(\w+)/.exec(id)?.[1]; if (shop && shop !== 'sewa') {
+    const w = (box.max.x - box.min.x) / 2, back = parts.find(p => p.k === 'box' && p.s[0] > 4 && p.s[1] > 3.5 && p.s[2] < .2 && p.p[2] > -11.5)?.p[2] ?? -6, hours = shop === 'toserba' ? 'always' : shop;
+    out.push({ at: [0, 2.1, back / 2 - .05], r: Math.hypot(w, back / 2), col: '#ffe0b4', power: 3.4, room: [w - .05, 1.95, -back / 2 - .02], shop: hours });
+    for (const x of w > 4 ? [-w / 2, w / 2] : [0]) out.push(lamp([x, 1.9, -.25], 9, '#ffdcae', 7, [0, -.45, 1], 78, { shop: hours }));
+  }
   return out;
 }
 // Indexed by [see-through][both sides], as each model asks for.
