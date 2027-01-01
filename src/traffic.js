@@ -14,14 +14,19 @@ export function traffic(map, scene, count = 420) {
   const cars = Array.from({ length: count }, (_, i) => { mesh.setColorAt(i, cols[i % cols.length]); return { w: pickWay(), i: 1, s: 0, v: .8 + Math.random() * .4, a: 0, side: Math.random() }; });
   scene.add(mesh);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-  return dt => {
+  /** `you` is the player on the street: cars brake for them. */
+  const step = (dt, you) => {
     cars.forEach((c, n) => {
-      c.s += c.w.v * c.v * dt; let a, b, L;
+      let go = 1; if (you && c.x !== undefined) { const dx = you.x - c.x, dz = you.z - c.z, fx = -Math.sin(c.a), fz = -Math.cos(c.a), ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (ahead > 0 && ahead < 11 && side < 1.9) go = 0; }
+      c.go = (c.go ?? 1) + (go - (c.go ?? 1)) * Math.min(1, dt * 6);
+      c.s += c.w.v * c.v * c.go * dt; let a, b, L;
       for (let g = 0; g < 50; g++) { a = c.w.p[c.i - 1]; b = c.w.p[c.i]; L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (c.s <= L) break; c.s -= L; if (++c.i >= c.w.p.length) { const nx = starts.get(c.w.p.at(-1).join())?.filter(w => w.p[1].join() !== c.w.p.at(-2).join()); c.w = nx?.length ? nx[Math.floor(Math.random() * nx.length)] : pickWay(); c.i = 1; } }
       const dx = (b[0] - a[0]) / (L || 1), dz = (b[1] - a[1]) / (L || 1), off = c.w.o ? (c.side < .5 ? -1 : 1) * c.w.w * .23 : c.w.w * .25;
       const t = Math.atan2(-dx, -dz); let d = t - c.a; d = Math.atan2(Math.sin(d), Math.cos(d)); c.a += d * Math.min(1, dt * 5);
-      m.compose(pos.set(a[0] + dx * c.s + dz * off, 0, a[1] + dz * c.s - dx * off), q.setFromAxisAngle(up, c.a), one); mesh.setMatrixAt(n, m);
+      c.x = a[0] + dx * c.s + dz * off; c.z = a[1] + dz * c.s - dx * off;
+      m.compose(pos.set(c.x, 0, c.z), q.setFromAxisAngle(up, c.a), one); mesh.setMatrixAt(n, m);
     });
     mesh.instanceMatrix.needsUpdate = true;
   };
+  return { step, cars };
 }

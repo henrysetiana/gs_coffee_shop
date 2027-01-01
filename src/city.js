@@ -213,7 +213,7 @@ function buildTrees(map, scene) {
   const mat = sketchMaterial({ vertexColors: true, side: THREE.DoubleSide, wash: .3, washScale: .3 }), T = [[], [], []];
   for (let i = 0; i < map.trees.length; i += 4) T[map.trees[i + 2]].push([map.trees[i] / 10, 0, map.trees[i + 1] / 10, map.trees[i + 3] / 100]);
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-  [round, palm, tall].forEach((g, k) => instanced(scene, g, mat, T[k], (t, m, i, I) => { m.compose(new THREE.Vector3(t[0], 0, t[2]), q.setFromAxisAngle(up, rand(t[0]) * 6.28), new THREE.Vector3(t[3], t[3] * (.85 + rand(t[2]) * .35), t[3])); const v = .86 + rand(t[0] + 3) * .28; I.setColorAt(i, c.setRGB(v * (.95 + rand(t[2] + 1) * .2), v, v * .95)); }));
+  return [round, palm, tall].flatMap((g, k) => instanced(scene, g, mat, T[k], (t, m, i, I) => { m.compose(new THREE.Vector3(t[0], 0, t[2]), q.setFromAxisAngle(up, rand(t[0]) * 6.28), new THREE.Vector3(t[3], t[3] * (.85 + rand(t[2]) * .35), t[3])); const v = .86 + rand(t[0] + 3) * .28; I.setColorAt(i, c.setRGB(v * (.95 + rand(t[2] + 1) * .2), v, v * .95)); }));
 }
 
 export function buildCity(map, scene) {
@@ -227,5 +227,7 @@ export function buildCity(map, scene) {
   instanced(scene, parts([new THREE.SphereGeometry(1, 14, 8, 0, 6.283, 0, 1.75), '#4f9a86'], [new THREE.ConeGeometry(.07, .6, 5).translate(0, 1.25, 0), '#e2b23f']), vc, props.dome, (t, m) => m.compose(V(t[0], t[1], t[2]), Q, V(t[3], t[3], t[3])));
   instanced(scene, parts([new THREE.CylinderGeometry(.55, .55, 1.2, 9).translate(0, 1.5, 0), '#e58a34'], [new THREE.ConeGeometry(.56, .25, 9).translate(0, 2.2, 0), '#c96f24'], [new THREE.BoxGeometry(.8, .9, .8).translate(0, .45, 0), '#6d604c']), vc, props.tank, (t, m) => m.compose(V(t[0], t[1], t[2]), Q, V(1, 1, 1)));
   scene.add(signMesh(props.sign));
-  buildTrees(map, scene);
+  const trees = buildTrees(map, scene);
+  /** Hide the map's trees wherever covered(x, z) is true, for example under a car park. */
+  return { clearTrees(covered) { for (const I of trees) { const a = I.instanceMatrix.array, o = I.userData.all ||= a.slice(); for (let i = 0; i < a.length; i += 16) { const k = covered(o[i + 12], o[i + 14]) ? 0 : 1; for (let j = 0; j < 12; j++) a[i + j] = o[i + j] * k; } I.instanceMatrix.needsUpdate = true; } } };
 }

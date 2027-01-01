@@ -3,6 +3,10 @@ import { MapControls } from 'three/addons/controls/MapControls.js';
 import { buildCity, pts } from './city.js';
 import { traffic } from './traffic.js';
 import { inkPass } from './style.js';
+import { library, loadLibrary } from './assets.js';
+import { createWorld } from './world.js';
+import { createPlayer } from './player.js';
+import { createBuilder } from './build.js';
 
 const $ = id => document.getElementById(id);
 const res = await fetch('/data/map.json');
@@ -18,9 +22,13 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, 1, 
 scene.add(new THREE.HemisphereLight('#dfeaf0', '#c9ab80', 1.55));
 const sun = new THREE.DirectionalLight('#ffe9c4', 2.5), SUN = new THREE.Vector3(-.55, .8, .45).normalize();
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0006; sun.shadow.normalBias = .25; scene.add(sun, sun.target);
+const lamp = new THREE.PointLight('#ffd9a0', 0, 16, 1.2); scene.add(lamp); // room light, on while the player is indoors
 
-buildCity(map, scene);
-const drive = traffic(map, scene, 200);
+const city = buildCity(map, scene);
+const street = traffic(map, scene, 200);
+await loadLibrary();
+const world = await createWorld(scene);
+const clearTrees = () => city.clearTrees(world.covers); clearTrees();
 
 // ---------- render target + ink pass ----------
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }); rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
@@ -31,7 +39,7 @@ addEventListener('resize', resize); resize();
 
 // ---------- collision for walking ----------
 const grid = new Map(), GC = 40;
-for (const b of map.buildings) { if (b.s === 8) continue; const p = pts(b.p), xs = p.map(q => q[0]), zs = p.map(q => q[1]); for (let i = Math.floor(Math.min(...xs) / GC); i <= Math.floor(Math.max(...xs) / GC); i++) for (let j = Math.floor(Math.min(...zs) / GC); j <= Math.floor(Math.max(...zs) / GC); j++) { const k = `${i},${j}`; grid.has(k) ? grid.get(k).push(p) : grid.set(k, [p]); } }
+for (const b of map.buildings) { if (b.s === 8) continue; const p = pts(b.p); p.h = b.h; const xs = p.map(q => q[0]), zs = p.map(q => q[1]); for (let i = Math.floor(Math.min(...xs) / GC); i <= Math.floor(Math.max(...xs) / GC); i++) for (let j = Math.floor(Math.min(...zs) / GC); j <= Math.floor(Math.max(...zs) / GC); j++) { const k = `${i},${j}`; grid.has(k) ? grid.get(k).push(p) : grid.set(k, [p]); } }
 const hit = (x, z) => (grid.get(`${Math.floor(x / GC)},${Math.floor(z / GC)}`) || []).find(p => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > z) !== (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; });
 const contains = (p, x, z) => hit(x, z) === p, solid = (x, z) => !!hit(x, z);
 /** At street level a name shows only when no other building stands in front of it. */
@@ -44,7 +52,8 @@ const within = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 1; i
 const centre = b => { const p = pts(b.p); return [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length]; };
 const SPOTS = ['Ruko Alicante', 'Jetz Stadium', 'Esa 8', 'Maggiore Square', 'Upper Ground', 'South78', 'Situ Cihuni', 'Matera Community Club', 'Summarecon Mall Serpong', 'Scientia Square Park', '(Building C) New Media Tower', 'Scientia Digital Center', 'Pradita University', 'Atria Residences', 'Plaza Summarecon', 'Hotel Ibis Gading Serpong', 'Pasar Modern Paramount', 'Carstenz Mall', 'Hotel Episode', 'Herald Tower', 'Golf Club', 'Situ Kelapa Dua', 'Sinpasa', 'Menara Matahari', 'Gereja Katolik Santa Perawan Maria', 'Mitra 10 Gading Serpong'];
 const NICE = { '(Building C) New Media Tower': 'Universitas Multimedia Nusantara', 'Herald Tower': 'The Springs towers' };
-const places = [];
+// Own scenes come first; `from` is the side to look from.
+const places = [{ n: 'Ruko Serpong', x: 128, z: 28, y: 17, from: [-.78, -.5], dist: 75 }];
 for (const n of SPOTS) { const b = map.buildings.find(b => b.n === n), a = !b && map.areas.find(a => a.n === n); if (b || a) { let [x, z] = centre(b || a);
   if (a && /^Ruko/.test(n)) [x, z] = map.buildings.filter(q => q.s === 1 || q.s === 10).map(centre).filter(c => within(pts(a.p), ...c)).sort((p, q) => Math.hypot(p[0] - x, p[1] - z) - Math.hypot(q[0] - x, q[1] - z))[0] || [x, z]; // curved blocks: use the closest shophouse inside the block, not the empty middle
   places.push({ n: NICE[n] || n, x, z, y: (b?.h || 4) + 6 }); } }
@@ -54,33 +63,46 @@ $('go').innerHTML = '<option value="">Go to…</option>'; places.forEach((p, i) 
 
 // ---------- cameras ----------
 const orbit = new MapControls(camera, renderer.domElement); Object.assign(orbit, { enableDamping: true, dampingFactor: .08, maxPolarAngle: 1.5, minDistance: 15, maxDistance: 4200, zoomToCursor: true });
-let walking = false, yaw = 0, pitch = 0; const keys = {}, keep = (x, z) => { const k = Math.min(1, (map.radius - 3) / (Math.hypot(x, z) || 1)); return [x * k, z * k]; };
-function look(x, z, dist = 330) { orbit.target.set(x, 0, z); camera.position.set(x - dist * .45, dist * .6, z + dist * .8); orbit.update(); }
+let walking = false; const keys = {}, keep = (x, z) => { const k = Math.min(1, (map.radius - 3) / (Math.hypot(x, z) || 1)); return [x * k, z * k]; };
+function look(x, z, dist = 330, from = [-.45, .8]) { orbit.target.set(x, 0, z); camera.position.set(x + dist * from[0], dist * .6, z + dist * from[1]); orbit.update(); }
+const me = await createPlayer({ scene, camera, world, solid, heightAt: (x, z) => hit(x, z)?.h || 0, keep, keys, cars: street.cars });
+const MAP_HELP = 'Drag to move · right-drag to turn · scroll to zoom';
 function setWalk(on, x = orbit.target.x, z = orbit.target.z) {
-  walking = on; orbit.enabled = !on; $('mode').textContent = on ? 'Fly over map' : 'Walk here';
-  $('help').textContent = on ? 'W A S D to walk · Shift to run · drag to look around' : 'Drag to move · right-drag to turn · scroll to zoom';
-  if (on) { const p = nearestStreet(x, z); camera.position.set(p[0], 1.7, p[1]); yaw = Math.atan2(-(x - p[0]), -(z - p[1])); pitch = .06; } else look(camera.position.x, camera.position.z, 160);
-  camera.fov = on ? 62 : 45; camera.updateProjectionMatrix();
+  if (on) build.close(); walking = on; orbit.enabled = !on; $('mode').textContent = on ? 'Fly over map' : 'Play'; $('hud').hidden = !on;
+  if (on) { if (me.on) me.leave(); // Start next to a vehicle if one is parked close by, otherwise on the nearest street.
+    const near = world.items.filter(i => i.drive).map(i => ({ i, d: Math.hypot(i.x - x, i.z - z) })).sort((a, b) => a.d - b.d)[0], v = near?.d < 90 && near.i, p = v ? [v.x + 1.6, v.z - 1.6] : blocked(x, z) ? nearestStreet(x, z) : [x, z], to = v ? [v.x, v.z] : [x, z];
+    me.show(true, ...p, Math.hypot(to[0] - p[0], to[1] - p[1]) > 1 ? Math.atan2(to[0] - p[0], to[1] - p[1]) : 0); } else { const { x, z } = me; me.show(false); look(x, z, 160); $('help').textContent = MAP_HELP; }
+  camera.fov = on ? 58 : 45; camera.updateProjectionMatrix();
 }
+const say = (id, t) => { const el = $(id); if (el.textContent !== t) el.textContent = t; };
+function hud() {
+  const it = me.on, name = i => library.get(i.a)?.title || 'vehicle';
+  say('speed', it ? `${Math.round(Math.abs(me.v) * 3.6)} km/h` : ''); say('prompt', it ? Math.abs(me.v) < 4 ? `E – get off the ${name(it)}` : '' : me.near ? `E – ride the ${name(me.near)}` : '');
+  say('help', it ? 'W S to drive · A D to steer · Space to brake · drag to look · V first person' : 'W A S D to walk · Shift to run · Space to jump · drag to look · V first person');
+}
+const build = createBuilder({ clearTrees, scene, camera, orbit, dom: renderer.domElement, world, me, blocked, onOpen: () => { if (walking) { setWalk(false); look(me.x, me.z, 38); } }, onClose: () => { $('help').textContent = MAP_HELP; } });
 $('mode').onclick = e => { setWalk(!walking); e.target.blur(); };
-$('go').onchange = e => { const p = places[e.target.value]; if (p) walking ? setWalk(true, p.x, p.z) : look(p.x, p.z); e.target.value = ''; e.target.blur(); };
+$('go').onchange = e => { const p = places[e.target.value]; if (p) walking ? setWalk(true, p.x, p.z) : look(p.x, p.z, p.dist, p.from); e.target.value = ''; e.target.blur(); };
 $('names').onclick = e => { const h = $('labels').toggleAttribute('hidden'); e.target.textContent = h ? 'Show names' : 'Hide names'; e.target.setAttribute('aria-pressed', !h); e.target.blur(); };
-addEventListener('keydown', e => keys[e.code] = true); addEventListener('keyup', e => keys[e.code] = false); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-renderer.domElement.addEventListener('pointermove', e => { if (walking && e.buttons) { yaw += e.movementX * .004; pitch = Math.max(-1.2, Math.min(1.3, pitch + e.movementY * .004)); } });
+const typing = e => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+addEventListener('keydown', e => {
+  if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; keys[e.code] = true; if (!walking) return;
+  if (/^(Space|Arrow)/.test(e.code)) e.preventDefault(); if (e.repeat) return;
+  if (e.code === 'KeyE') me.use(); else if (e.code === 'Space') me.jump(); else if (e.code === 'KeyV') me.eye = !me.eye;
+}); addEventListener('keyup', e => keys[e.code] = false); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+renderer.domElement.addEventListener('pointermove', e => { if (walking && e.buttons) me.look(e.movementX, e.movementY); });
+renderer.domElement.addEventListener('wheel', e => { if (walking) me.zoom(e.deltaY); }, { passive: true });
 
 function step(dt) {
   if (walking) {
-    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), v = (keys.ShiftLeft || keys.ShiftRight ? 16 : 5) * dt / (Math.hypot(f, s) || 1);
-    const dx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, dz = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v, p = camera.position;
-    if (!blocked(p.x + dx, p.z)) p.x += dx; if (!blocked(p.x, p.z + dz)) p.z += dz; [p.x, p.z] = keep(p.x, p.z); p.y = 1.7;
-    camera.rotation.set(pitch, yaw, 0, 'YXZ');
-  } else { orbit.update(); const t = orbit.target, [kx, kz] = keep(t.x, t.z), cx = kx - t.x, cz = kz - t.z; t.x += cx; t.z += cz; t.y = 0; camera.position.x += cx; camera.position.z += cz; camera.position.y = Math.max(4, camera.position.y); }
-  const alt = camera.position.y; camera.near = walking ? .3 : Math.max(1, alt * .06); camera.far = walking ? 4000 : 9000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    me.update(dt); hud(); lamp.position.set(me.x, me.y + 2.7, me.z); lamp.intensity += ((world.hides(me.x, me.y + 4.6, me.z) ? 6 : 0) - lamp.intensity) * Math.min(1, dt * 5);
+  } else { lamp.intensity = 0; orbit.update(); const t = orbit.target, [kx, kz] = keep(t.x, t.z), cx = kx - t.x, cz = kz - t.z; t.x += cx; t.z += cz; t.y = 0; camera.position.x += cx; camera.position.z += cz; camera.position.y = Math.max(4, camera.position.y); }
+  const alt = camera.position.y; camera.near = walking ? .2 : Math.max(1, alt * .06); camera.far = walking ? 4000 : 9000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   // Shadow box follows the view, snapped to texels so edges do not crawl.
-  const dir = camera.getWorldDirection(new THREE.Vector3()), R = walking ? 80 : Math.min(1500, Math.max(150, camera.position.distanceTo(orbit.target) * 1.15)), c = walking ? camera.position.clone().addScaledVector(dir, 60) : orbit.target.clone();
+  const dir = camera.getWorldDirection(new THREE.Vector3()), R = walking ? 80 : Math.min(1500, Math.max(150, camera.position.distanceTo(orbit.target) * 1.15)), c = walking ? new THREE.Vector3(me.x, 0, me.z).addScaledVector(dir, 45) : orbit.target.clone();
   const tx = R * 2 / 4096 * 8; c.set(Math.round(c.x / tx) * tx, 0, Math.round(c.z / tx) * tx); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 1500);
   const sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 50; sc.far = 3600; sc.updateProjectionMatrix(); }
-  drive(dt);
+  street.step(dt, walking ? me : null); world.update(dt, camera.position); build.update();
 }
 const v3 = new THREE.Vector3();
 function drawLabels() {
@@ -92,9 +114,8 @@ function render() {
   renderer.setRenderTarget(rt); renderer.render(scene, camera); stats = { ...renderer.info.render }; renderer.setRenderTarget(null); renderer.render(qs, qc); drawLabels();
 }
 let stats = {}, last = performance.now();
-const start = places[0] || { x: 0, z: 0 }; look(start.x, start.z, 380); setHelp();
-function setHelp() { $('help').textContent = 'Drag to move · right-drag to turn · scroll to zoom'; }
+const start = places[0] || { x: 0, z: 0 }; look(start.x, start.z, start.dist || 380, start.from); $('help').textContent = MAP_HELP;
 $('labels').style.cssText = ''; document.head.append(Object.assign(document.createElement('style'), { textContent: '#labels[hidden]{display:none}' }));
 renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - last) / 1000); last = t; step(Math.max(0, dt)); render(); });
 $('load').remove();
-if (import.meta.env.DEV) window.game = { look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { yaw = y; pitch = p; }, blocked, keys };
+if (import.meta.env.DEV) window.game = { look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, build, library, cars: street.cars, nearestStreet, step };

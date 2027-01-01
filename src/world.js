@@ -1,0 +1,41 @@
+// Objects placed on the map: loading, saving and collision. One entry: { a: asset id, x, y, z, r: degrees, s: scale }.
+import * as THREE from 'three';
+import { instance, library, load, save } from './assets.js';
+
+const round = v => Math.round(v * 1000) / 1000;
+export async function createWorld(scene) {
+  /** Is a point inside one of an object's boxes ([x0, x1, z0, z1, y0, y1], in its own space)? Returns that box. */
+  function within(it, list, x, z, r = 0) {
+    const o = it.obj; if (!o || !it[list]?.length) return; const s = o.scale.x, dx = x - o.position.x, dz = z - o.position.z, far = it.reach * s + r; if (dx * dx + dz * dz > far * far) return;
+    const c = Math.cos(o.rotation.y), n = Math.sin(o.rotation.y), lx = (dx * c - dz * n) / s, lz = (dx * n + dz * c) / s, q = r / s;
+    return it[list].filter(f => lx > f[0] - q && lx < f[1] + q && lz > f[2] - q && lz < f[3] + q);
+  }
+  const items = [], root = new THREE.Group(); scene.add(root); let timer, status = () => {};
+  const world = {
+    items, root, onStatus: f => status = f,
+    /** Put an object back where the saved scene has it (vehicles move while you play). */
+    place(it) { if (!it.obj) return; it.obj.position.set(it.x, it.y, it.z); it.obj.rotation.set(0, it.r * Math.PI / 180, 0, 'YXZ'); it.obj.scale.setScalar(it.s); },
+    async attach(it) {
+      const job = it.job = {};
+      try { const n = await instance(it.a); if (it.job !== job || it.gone) return; it.obj?.removeFromParent(); Object.assign(it, { obj: n.obj, foot: n.foot, walls: n.walls, floors: n.floors, rooms: n.rooms, reach: n.reach, box: n.box, drive: n.drive, wheels: n.wheels, steers: n.steers, mixers: n.mixers }); it.obj.userData.item = it; world.place(it); root.add(it.obj); }
+      catch (e) { console.warn(`Could not show "${it.a}":`, e.message); }
+    },
+    async add(d) { const it = { a: d.a, x: d.x, y: d.y || 0, z: d.z, r: d.r || 0, s: d.s || 1 }; items.push(it); await world.attach(it); return it; },
+    remove(it) { it.gone = true; it.obj?.removeFromParent(); const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); },
+    refresh: id => Promise.all(items.filter(i => i.a === id).map(world.attach)),
+    data: () => items.map(({ a, x, y, z, r, s }) => ({ a, x: round(x), y: round(y), z: round(z), r: round(r), s: round(s) })),
+    async restore(list) { [...items].forEach(world.remove); await Promise.all(list.map(world.add)); },
+    save() { clearTimeout(timer); status('Saving…'); timer = setTimeout(async () => { try { await save('scene', world.data()); status('Saved'); } catch (e) { status('Not saved: ' + e.message); } }, 400); },
+    /** Is there something solid within r metres of this point? */
+    solid: (x, z, r = 0, skip) => items.find(it => it !== skip && it.obj?.position.y < 1.5 && within(it, 'walls', x, z, r)?.length),
+    /** Height of the highest floor, kerb or paving at a point that can be stepped onto from height y. */
+    floorAt(x, z, y = 0) { let h = 0; for (const it of items) for (const f of within(it, 'floors', x, z) || []) { const t = it.obj.position.y + f[5] * it.obj.scale.x; if (t > h && t < y + .4) h = t; } return h; },
+    /** Is this point inside a wall or a ceiling (for the camera)? */
+    hides: (x, y, z) => items.some(it => within(it, 'rooms', x, z, .15)?.some(f => { const h = (y - it.obj.position.y) / it.obj.scale.x; return h > f[4] - .15 && h < f[5]; })),
+    /** Does paving or a building of the scene cover this point? */
+    covers: (x, z) => items.some(it => within(it, 'floors', x, z, .5)?.length || it.foot && it.rooms?.length && within(it, 'rooms', x, z)?.length),
+    update(dt, cam) { for (const it of items) if (it.mixers?.length && it.obj.position.distanceToSquared(cam) < 8100) it.mixers.forEach(m => m.update(dt)); },
+  };
+  await Promise.all((await load('scene', '/data/scene.json')).filter(d => d && typeof d.a === 'string' && [d.x, d.z].every(Number.isFinite)).map(world.add));
+  return world;
+}

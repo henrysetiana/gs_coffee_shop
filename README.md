@@ -5,6 +5,39 @@ A stylised 3D clone of Gading Serpong generated from OpenStreetMap data.
     npm install
     npm run dev          # http://localhost:5178
 
+## Play
+
+Press **Play**. `W A S D` walk, `Shift` run, `Space` jump, `E` get on or off a vehicle, `V` first person, drag to look, scroll to zoom.
+While riding: `W S` drive, `A D` steer, `Space` brake. Any vehicle placed on the map can be used.
+
+## Build
+
+Press **Build** to open the asset library.
+
+- Click an asset, then the map, to place it. `R` turns it, `Shift`+click places several, `Ctrl+Z` / `Ctrl+Y` undo and redo.
+- Click a placed object to move, turn, resize, duplicate or delete it.
+- **+ New asset** opens the workshop: combine shapes, text signs and library models, and recolour, resize and turn each part.
+- **Edit copy** starts from an existing model. Saving an asset of your own updates every copy on the map.
+- **Get more** searches the Polyfork catalogue and saves a model in this project (or: `npm run assets:add -- <polyfork-id> [category]`).
+
+- In assets made of parts, each part blocks separately, so a shop with a doorway can be walked into. Boxes that end below 30 cm (paving, kerbs, terraces) are floors to walk and drive on, and trees of the map are hidden underneath.
+
+The first scene, **Ruko Serpong**, stands on Jalan Gatot Subroto south of Ruko Alicante. It is made of `my-…` assets (ruko, parking bays, pavement, road, signs), all editable in the workshop.
+Its name in the “Go to…” list is set at the top of `places` in `src/main.js`.
+
+While `npm run dev` is running, everything is saved to `public/data/scene.json` and `public/data/my-assets.json`; commit them to keep your scene.
+In a built game there is no server to write files, so changes stay in that browser only.
+Keep Build open in one tab at a time: the last tab to save wins.
+
+Models are by [Polyfork](https://polyfork.dev), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), recoloured and merged at load time; `public/assets/library.json` links each one to its page.
+Riding animations are CC0, from Quaternius' Universal Animation Library.
+
+- `src/player.js` – person, vehicles, camera. `src/assets.js` – loading, recolouring, thumbnails. `src/world.js` – placed objects.
+- `src/build.js` – library and placing. `src/workshop.js` – asset editor. `vite.config.js` – saving while developing.
+- Optional vehicle settings in `library.json`: `seat` (driver's hips, metres) and `top` (top speed, m/s).
+
+## Map
+
 The map is a circle of 2 km around Ruko Alicante. Change `CENTER` / `RADIUS` in `tools/config.mjs`, then rebuild:
 
     npm run map:fetch    # download raw data -> data/osm-raw.json

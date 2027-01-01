@@ -7,7 +7,8 @@
     "dev": "vite --port 5178 --strictPort",
     "build": "vite build",
     "map:fetch": "node tools/fetch-osm.mjs",
-    "map:build": "node tools/build-map.mjs"
+    "map:build": "node tools/build-map.mjs",
+    "assets:add": "node tools/polyfork.mjs"
   },
   "dependencies": {
     "three": "^0.188.0",

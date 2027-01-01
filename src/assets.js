@@ -1,0 +1,146 @@
+// The asset library: Polyfork models, plus assets made in the workshop out of shapes, signs and recoloured models.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
+import { sketchMaterial } from './style.js';
+
+const DEV = import.meta.env.DEV, json = async (url, or) => { try { const r = await fetch(url, { cache: 'no-store' }); return r.ok && /json/.test(r.headers.get('content-type')) ? await r.json() : or; } catch { return or; } };
+const post = async (path, data) => { const r = await fetch('/__studio/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }), o = await r.json(); if (!r.ok) throw new Error(o.error); return o; };
+/** While developing, saves go to public/data. In a built game there is no server, so they stay in this browser. */
+export const save = async (name, list) => DEV ? post('save/' + name, list) : localStorage.setItem('gs-' + name, JSON.stringify(list));
+export const load = async (name, file) => (!DEV && JSON.parse(localStorage.getItem('gs-' + name) || 'null')) || json(file, []);
+
+// Indexed by [see-through][both sides], as each model asks for.
+const MAT = [{ wash: .05, hatch: .12 }, { wash: 0, hatch: 0, transparent: true, opacity: .3, depthWrite: false }].map(o => [THREE.FrontSide, THREE.DoubleSide].map(side => sketchMaterial({ vertexColors: true, side, ...o })));
+const kind = m => [+(m.transparent || m.opacity < 1), +(m.side === THREE.DoubleSide)];
+const hex = (r, g, b) => '#' + new THREE.Color(r, g, b).getHexString();
+
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+/** Move every shade of a group by the same amount as its main colour, so light and dark edges survive a repaint. */
+export function repaint(colors, group, to) { const a = rgb(group[0]), b = rgb(to); for (const c of group) colors[c] = '#' + rgb(c).map((x, i) => Math.max(0, Math.min(255, x + b[i] - a[i])).toString(16).padStart(2, '0')).join(''); }
+
+export const library = new Map();
+export async function loadLibrary() {
+  const [base, mine] = await Promise.all([json('/assets/library.json', []), load('assets', '/data/my-assets.json')]);
+  for (const a of base) library.set(a.id, a); for (const a of mine) library.set(a.id, { ...a, mine: true });
+}
+const saveMine = () => save('assets', [...library.values()].filter(a => a.mine).map(({ mine, ...a }) => a));
+export async function saveAsset(def) { library.set(def.id, { ...def, mine: true }); cache.delete(def.id); await saveMine(); }
+export async function deleteAsset(id) { if (!library.get(id)?.mine) return; library.delete(id); cache.delete(id); await saveMine(); }
+export async function addPolyfork(id) { const a = await post('polyfork', { id }); library.set(a.id, a); return a; }
+
+// ---------- models ----------
+const loader = new GLTFLoader(), files = new Map(), clips = new Map();
+export const clipsOf = id => clips.get(id) || [];
+
+/** Plain float copy of a mesh in its parent's space, so parts with different storage can be merged. */
+function bake(mesh, m) {
+  let g = mesh.geometry; if (g.index) g = g.toNonIndexed();
+  const out = new THREE.BufferGeometry(), n = g.attributes.position.count;
+  for (const k of ['position', 'normal', 'color']) { const s = g.attributes[k], a = new Float32Array(n * 3); for (let i = 0; i < n; i++) s ? a.set([s.getX(i), s.getY(i), s.getZ(i)], i * 3) : a.fill(1, i * 3, i * 3 + 3); out.setAttribute(k, new THREE.BufferAttribute(a, 3)); }
+  out.applyMatrix4(m);
+  if (m.determinant() < 0) for (const a of Object.values(out.attributes)) for (let i = 0; i < n; i += 3) for (let c = 0; c < 3; c++) { const t = a.array[i * 3 + 3 + c]; a.array[i * 3 + 3 + c] = a.array[i * 3 + 6 + c]; a.array[i * 3 + 6 + c] = t; }
+  return out;
+}
+function model(id) {
+  if (!files.has(id)) { const p = (async () => {
+    const def = library.get(id), gltf = await loader.loadAsync(`/assets/polyfork/${id}.glb`), root = gltf.scene; root.updateMatrixWorld(true);
+    let out = root;
+    if (def.rig || def.drive) root.traverse(o => { if (o.isMesh) { const [see, both] = kind(o.material); o.material = MAT[see][both]; o.castShadow = !see; o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; } });
+    else { // still objects become a few meshes
+      out = new THREE.Group(); const set = [[], [], [], []]; root.traverse(o => { if (o.isMesh) { const [see, both] = kind(o.material); set[see * 2 + both].push(bake(o, o.matrixWorld)); } });
+      set.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(mergeGeometries(l), MAT[i >> 1][i & 1]); m.castShadow = i < 2; m.receiveShadow = true; out.add(m); });
+    }
+    if (gltf.animations.length && def.rig) clips.set(id, gltf.animations);
+    out.userData = { model: id }; return out;
+  })(); files.set(id, p); p.catch(() => files.delete(id)); }
+  return files.get(id);
+}
+/** Colours used by a model, most used first, with near-identical shades grouped: [[main, shade, shade…], …]. */
+export async function palette(id) {
+  const n = new Map(); (await model(id)).traverse(o => { const c = o.isMesh && o.geometry.attributes.color; if (c) for (let i = 0; i < c.count; i += 1) { const k = hex(c.getX(i), c.getY(i), c.getZ(i)); n.set(k, (n.get(k) || 0) + 1); } });
+  const out = []; for (const [c] of [...n].sort((a, b) => b[1] - a[1])) { const v = rgb(c), g = out.find(g => Math.hypot(...rgb(g[0]).map((x, i) => x - v[i])) < 34); g ? g.push(c) : out.push([c]); } return out;
+}
+function recolour(root, colors) {
+  const to = Object.fromEntries(Object.entries(colors).map(([k, v]) => [k, new THREE.Color(v)]));
+  root.traverse(o => { const c = o.isMesh && o.geometry.attributes.color; if (!c) return; const a = new Float32Array(c.count * 3);
+    for (let i = 0; i < c.count; i++) { const r = c.getX(i), g = c.getY(i), b = c.getZ(i), t = to[hex(r, g, b)]; a.set(t ? [t.r, t.g, t.b] : [r, g, b], i * 3); }
+    o.geometry = o.geometry.clone(); o.geometry.setAttribute('color', new THREE.BufferAttribute(a, 3)); });
+}
+
+// ---------- workshop parts ----------
+const wedge = () => { const s = new THREE.Shape([[-.5, 0], [.5, 0], [0, 1]].map(p => new THREE.Vector2(...p))); return new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }).translate(0, 0, -.5); };
+/** Unit shapes standing on the ground, so size is simply width, height, depth in metres. */
+export const SHAPES = {
+  box: ['Box', () => new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0)], cylinder: ['Cylinder', () => new THREE.CylinderGeometry(.5, .5, 1, 16).translate(0, .5, 0)],
+  cone: ['Cone', () => new THREE.ConeGeometry(.5, 1, 16).translate(0, .5, 0)], ball: ['Ball', () => new THREE.SphereGeometry(.5, 16, 10).translate(0, .5, 0)],
+  roof: ['Roof', wedge], pyramid: ['Pyramid', () => new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4).translate(0, .5, 0)],
+};
+function shape(g, color, see) { const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); const m = new THREE.Mesh(g, MAT[+!!see][+!see]); m.castShadow = !see; m.receiveShadow = true; return m; }
+function sign(p) {
+  const cv = document.createElement('canvas'), k = Math.max(.1, p.s[0] / Math.max(.05, p.s[1])); cv.height = 128; cv.width = Math.min(2048, Math.max(32, Math.round(128 * k))); const x = cv.getContext('2d');
+  x.fillStyle = p.color; x.fillRect(0, 0, cv.width, 128); x.fillStyle = p.ink || '#fff5e0'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'bold 78px "Segoe Print","Comic Sans MS",cursive'; x.fillText(p.text || '', cv.width / 2, 68, cv.width - 20);
+  const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  // A painted board with the lettering on the front and the back.
+  const g = new THREE.Group(), face = new THREE.PlaneGeometry(1, 1).translate(0, .5, .502), back = new THREE.PlaneGeometry(1, 1).translate(0, .5, .502).rotateY(Math.PI);
+  g.add(shape(SHAPES.box[1](), p.color), new THREE.Mesh(mergeGeometries([face, back]), sketchMaterial({ map, hatch: .05, wash: .05 }))); return g;
+}
+export async function buildPart(p) {
+  let o;
+  if (p.k === 'model') { o = cloneRig(await model(p.ref)); if (p.hide) p.hide.map(n => o.getObjectByName(n)).forEach(x => x?.removeFromParent()); if (p.colors && Object.keys(p.colors).length) recolour(o, p.colors); const g = new THREE.Group(); g.add(o); o = g; }
+  else if (p.k === 'sign') o = sign(p);
+  else o = shape(SHAPES[p.k][1](), p.color, p.glass);
+  o.position.set(...p.p); o.rotation.set(...p.r.map(THREE.MathUtils.degToRad)); o.scale.set(...p.s); return o;
+}
+
+// ---------- templates and instances ----------
+const cache = new Map(), isWheel = o => /^wheel/i.test(o.name) && !/^wheel/i.test(o.parent?.name || ''), isSteer = o => /^steer/i.test(o.name);
+/** Shapes never move on their own, so all of them in one asset are drawn as one mesh (two with glass). */
+function joinShapes(root, parts) {
+  const set = [[], []]; [...root.children].forEach((o, i) => { if (o.isMesh && SHAPES[parts[i].k]) { set[+!!parts[i].glass].push(bake(o, o.matrixWorld)); o.removeFromParent(); } });
+  set.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(mergeGeometries(l), MAT[i][+!i]); m.castShadow = !i; m.receiveShadow = true; root.add(m); });
+}
+/** What a walker or a car bumps into: everything between shin and head height, not the crown of a tree. */
+function footprint(root) {
+  const b = [1e9, -1e9, 1e9, -1e9], v = [0, 1, 2].map(() => new THREE.Vector3());
+  root.traverse(o => { if (!o.isMesh) return; if (o.isSkinnedMesh) { const c = o.getWorldPosition(v[0]); b[0] = Math.min(b[0], c.x - .3); b[1] = Math.max(b[1], c.x + .3); b[2] = Math.min(b[2], c.z - .3); b[3] = Math.max(b[3], c.z + .3); return; }
+    const g = o.geometry, P = g.attributes.position, I = g.index, n = I ? I.count : P.count;
+    for (let i = 0; i < n; i += 3) { v.forEach((q, k) => q.fromBufferAttribute(P, I ? I.getX(i + k) : i + k).applyMatrix4(o.matrixWorld)); const lo = Math.min(v[0].y, v[1].y, v[2].y), hi = Math.max(v[0].y, v[1].y, v[2].y); if (hi < .3 || lo > 1.6) continue; for (const q of v) { b[0] = Math.min(b[0], q.x); b[1] = Math.max(b[1], q.x); b[2] = Math.min(b[2], q.z); b[3] = Math.max(b[3], q.z); } } });
+  return b[0] > b[1] ? null : b;
+}
+export function template(id) {
+  if (!cache.has(id)) { const p = (async () => {
+    const def = library.get(id); if (!def) throw new Error('No asset called ' + id);
+    const root = new THREE.Group();
+    if (def.parts) for (const o of await Promise.all(def.parts.map(buildPart))) root.add(o); else root.add(cloneRig(await model(id)));
+    root.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(root), wheels = []; root.traverse(o => { if (isWheel(o)) wheels.push(o.getWorldPosition(new THREE.Vector3())); });
+    const src = def.drive ? def : library.get(def.parts?.find(p => p.k === 'model' && library.get(p.ref)?.drive)?.ref), zs = wheels.map(w => w.z);
+    // Assets made of parts collide part by part, so people can walk in through a door. Low flat boxes are floors to stand on.
+    let walls = [], floors = [], rooms = []; const each = def.parts ? root.children : [root];
+    if (def.solid !== false) walls = each.map(footprint).filter(Boolean);
+    if (def.parts) each.forEach((o, i) => { const p = def.parts[i], b = new THREE.Box3().setFromObject(o), r = [b.min.x, b.max.x, b.min.z, b.max.z, b.min.y, b.max.y]; if (p.k === 'box' && !p.r[0] && !p.r[2] && !(p.r[1] % 90) && b.max.y <= .3 && b.max.x - b.min.x > .3 && b.max.z - b.min.z > .3) floors.push(r); else if (SHAPES[p.k] && !p.glass && b.max.y > 2 && b.max.x - b.min.x + b.max.z - b.min.z > 2) rooms.push(r); });
+    if (def.parts) { joinShapes(root, def.parts); root.updateMatrixWorld(true); }
+    const foot = walls.length ? [0, 1, 2, 3].map(i => Math[i % 2 ? 'max' : 'min'](...walls.map(w => w[i]))) : null;
+    return { root, box, foot, walls, floors, rooms, reach: Math.hypot(Math.max(-box.min.x, box.max.x), Math.max(-box.min.z, box.max.z)), drive: src && wheels.length > 1 ? { kind: src.drive, seat: src.seat, top: src.top, base: Math.max(.8, Math.max(...zs) - Math.min(...zs)), radius: Math.max(.15, wheels[0].y) } : null };
+  })(); cache.set(id, p); p.catch(() => cache.delete(id)); }
+  return cache.get(id);
+}
+export async function instance(id) {
+  const t = await template(id), obj = cloneRig(t.root), wheels = [], steers = [], mixers = [];
+  obj.rotation.order = 'YXZ';
+  obj.traverse(o => { if (isWheel(o)) wheels.push(o); else if (isSteer(o)) steers.push({ o, q: o.quaternion.clone() }); const c = o.userData.model && clips.get(o.userData.model); if (c) { const m = new THREE.AnimationMixer(o); m.clipAction(THREE.AnimationClip.findByName(c, 'Idle') || c[0]).play(); m.update(Math.random() * 2); mixers.push(m); } });
+  return { ...t, obj, wheels, steers, mixers };
+}
+
+// ---------- thumbnails ----------
+let studio; const shots = new Map(); let line = Promise.resolve();
+export const dropShot = id => shots.delete(id);
+export function thumbnail(id) {
+  if (!shots.has(id)) { const p = line = line.catch(() => {}).then(async () => {
+    if (!studio) { const r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setSize(168, 168, false); const s = new THREE.Scene(), l = new THREE.DirectionalLight('#ffe9c4', 2.5); l.position.set(-.5, .9, .8); s.add(new THREE.HemisphereLight('#dfeaf0', '#c9ab80', 1.7), l); studio = { r, s, c: new THREE.PerspectiveCamera(28, 1, .05, 500) }; }
+    const { obj, box } = await instance(id), { r, s, c } = studio, m = box.getCenter(new THREE.Vector3()), d = box.getSize(new THREE.Vector3()).length() * 1.9 + .1;
+    c.position.set(m.x + d * .55, m.y + d * .4, m.z + d * .75); c.lookAt(m); s.add(obj); r.render(s, c); s.remove(obj); return r.domElement.toDataURL('image/webp', .85);
+  }); shots.set(id, p); p.catch(() => shots.delete(id)); }
+  return shots.get(id);
+}

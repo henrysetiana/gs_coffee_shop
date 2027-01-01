@@ -1,0 +1,108 @@
+// The person you control: walking, running, jumping, and riding any vehicle placed on the map.
+// Models face +z, so heading h points along (sin h, cos h) and a left turn increases h.
+import * as THREE from 'three';
+import { clipsOf, instance, library } from './assets.js';
+
+const DEFAULT = 'student-in-a-hoodie-7c8223', turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k);
+const TUNE = { bike: { top: 25, push: 7.5, brake: 15, steer: .6 }, car: { top: 28, push: 6, brake: 16, steer: .58 } };
+
+async function ridingClip(name) {
+  const c = await fetch(`/assets/clips/${name}.json`).then(r => r.json());
+  return new THREE.AnimationClip(name, -1, Object.entries(c.tracks).filter(([, v]) => v.length).map(([bone, v]) => new THREE.QuaternionKeyframeTrack(bone + '.quaternion', c.times, v)));
+}
+
+export async function createPlayer({ scene, camera, world, solid, heightAt, keep, keys, cars }) {
+  const ride = { car: await ridingClip('driving'), bike: await ridingClip('ride') }, UP = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), q = new THREE.Quaternion();
+  const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 5.5, eye: false, on: null, person: null, near: null };
+  const eyes = new THREE.Vector3(), root = new THREE.Group(); root.visible = false; scene.add(root);
+  let body, hips, mixer, acts = {}, now, idle = 0;
+
+  function play(name, speed = 1) { const a = acts[name] || acts.Idle; if (!a) return; a.timeScale = speed; if (a === now) return; a.reset().setEffectiveWeight(1).play(); if (now) now.crossFadeTo(a, .2, false); now = a; }
+  /** Play as any person in the library. */
+  me.become = async id => {
+    if (!library.get(id)?.rig) id = DEFAULT;
+    const n = await instance(id); if (body) body.removeFromParent();
+    body = n.obj; me.person = id; hips = body.getObjectByName('Hips'); root.add(body); mixer = new THREE.AnimationMixer(body); acts = {}; now = null;
+    for (const c of [...clipsOf(id), ride.car, ride.bike]) acts[c.name] = mixer.clipAction(c);
+    play('Idle'); if (me.on) seat(); localStorage.setItem('gs-person', id);
+  };
+
+  // ---------- collision ----------
+  const wall = (x, z, r, skip) => solid(x, z) || world.solid(x, z, 0, skip) || (r && (solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r) || world.solid(x, z, r, skip)));
+  const carHit = (x, z, r) => cars.find(c => Math.hypot(c.x - x, c.z - z) < r + 1.5);
+  const free = (x, z) => !wall(x, z, .32);
+  /** Points around the outline of a vehicle. */
+  function boxHits(it, x, z, h) {
+    const f = it.foot || [-.4, .4, -1, 1], s = it.obj.scale.x, S = Math.sin(h), C = Math.cos(h), at = (a, b) => [x + (a * C + b * S) * s, z + (-a * S + b * C) * s];
+    for (const a of [f[0], 0, f[1]]) for (let k = 0; k <= 4; k++) { const [X, Z] = at(a, f[2] + (f[3] - f[2]) * k / 4); if (solid(X, Z) || world.solid(X, Z, .15, it)) return true; }
+    return false;
+  }
+  function spot(x, z, side, h, ok = free) { // nearest free place to stand
+    for (let r = side; r < 14; r += .7) for (let k = 0; k < 12; k++) { const a = h + Math.PI / 2 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * Math.PI / 6, X = x + Math.sin(a) * r, Z = z + Math.cos(a) * r; if (ok(X, Z)) return [X, Z]; }
+    return [x, z];
+  }
+
+  // ---------- getting on and off ----------
+  function closest() {
+    let best = null, d = 1e9;
+    for (const it of world.items) if (it.drive && it.obj) { const p = it.obj.position, D = Math.hypot(p.x - me.x, p.z - me.z) - (it.box.max.z - it.box.min.z) * it.obj.scale.x / 2; if (D < 1.9 && D < d) { d = D; best = it; } }
+    return best;
+  }
+  function seat() {
+    const it = me.on, d = it.drive, b = it.box, w = b.max.x - b.min.x, at = d.seat || (d.kind === 'bike' ? [0, b.max.y * .62, -.25] : [w * .2, b.max.y * .33, b.max.z * .1]);
+    it.obj.add(root); root.rotation.set(0, 0, 0); root.position.set(0, 0, 0); root.scale.setScalar(1 / it.obj.scale.x);
+    Object.values(acts).forEach(a => a.stop()); now = null; play(d.kind === 'bike' ? 'ride' : 'driving'); mixer.update(0); it.obj.updateMatrixWorld(true);
+    const hip = it.obj.worldToLocal(hips.getWorldPosition(v3)); root.position.set(at[0] - hip.x, at[1] + .06 - hip.y, at[2] - hip.z);
+  }
+  me.enter = it => { me.on = it; me.v = 0; me.steer = 0; me.lean = 0; me.h = it.obj.rotation.y; me.x = it.obj.position.x; me.z = it.obj.position.z; me.y = it.obj.position.y; me.dist = Math.max(me.dist, it.drive.kind === 'bike' ? 6 : 8); seat(); };
+  me.leave = () => {
+    const it = me.on; if (!it) return; me.on = null; it.obj.rotation.set(0, me.h, 0, 'YXZ'); it.steers?.forEach(s => s.o.quaternion.copy(s.q));
+    const w = (it.box.max.x - it.box.min.x) * it.obj.scale.x / 2; [me.x, me.z] = spot(me.x, me.z, w + .45, me.h); me.v = 0; root.scale.setScalar(1); scene.add(root); Object.values(acts).forEach(a => a.stop()); now = null; play('Idle');
+  };
+  me.use = () => { if (me.on) { if (Math.abs(me.v) < 4) me.leave(); } else if (me.near) me.enter(me.near); };
+  me.jump = () => { if (!me.on && me.y <= me.floor + .01) me.vy = 4.6; };
+  me.show = (on, x, z, face) => { if (!on) { if (me.on) me.leave(); root.visible = false; return; } root.visible = true; [me.x, me.z] = free(x, z) ? [x, z] : spot(x, z, .7, 0); me.vy = 0; me.y = me.floor = world.floorAt(me.x, me.z, .3); me.h = face; me.yaw = face + Math.PI; };
+  me.look = (dx, dy) => { me.yaw -= dx * .005; me.pitch = Math.max(-1.25, Math.min(.5, me.pitch - dy * .004)); idle = 0; };
+  me.zoom = d => { me.dist = Math.max(2, Math.min(22, me.dist * (1 + d * .001))); };
+
+  // ---------- movement ----------
+  const down = (...k) => k.some(c => keys[c]) ? 1 : 0;
+  function walk(dt, f, s) {
+    const run = down('ShiftLeft', 'ShiftRight'), go = f || s, want = go ? run ? 6.2 : 2.1 : 0; me.v += (want - me.v) * Math.min(1, dt * 9);
+    if (go) me.h = turnTo(me.h, Math.atan2(-Math.sin(me.yaw) * f + Math.cos(me.yaw) * s, -Math.cos(me.yaw) * f - Math.sin(me.yaw) * s), dt * 11);
+    const dx = Math.sin(me.h) * me.v * dt, dz = Math.cos(me.h) * me.v * dt, stuck = !free(me.x, me.z);
+    const ok = (x, z) => { const c = carHit(x, z, .3); return (stuck || free(x, z)) && (!c || Math.hypot(c.x - x, c.z - z) > Math.hypot(c.x - me.x, c.z - me.z)); };
+    if (ok(me.x + dx, me.z)) me.x += dx; if (ok(me.x, me.z + dz)) me.z += dz; [me.x, me.z] = keep(me.x, me.z);
+    me.floor = world.floorAt(me.x, me.z, me.y); me.vy -= 13 * dt; const y = me.y + me.vy * dt; if (y <= me.floor) { me.vy = 0; me.y = me.y < me.floor ? Math.min(me.floor, me.y + 1.6 * dt) : me.floor; } else me.y = y; // steps are climbed smoothly
+    if (me.v > 3.6) play('Run', me.v / 5.6); else if (me.v > .25) play('Walk', me.v / 1.45); else play('Idle');
+    root.position.set(me.x, me.y, me.z); root.rotation.set(0, me.h, 0); me.near = closest();
+  }
+  function drive(dt, f, s) {
+    const it = me.on, d = it.drive, t = { ...TUNE[d.kind], ...(d.top ? { top: d.top } : {}) }, hand = down('Space');
+    if (f > 0) me.v += (me.v < 0 ? t.brake : t.push * (1 - Math.max(0, me.v) / t.top)) * dt; else if (f < 0) me.v = me.v > .1 ? Math.max(0, me.v - t.brake * dt) : Math.max(-4.5, me.v - 4 * dt); else me.v -= Math.sign(me.v) * Math.min(Math.abs(me.v), (1 + Math.abs(me.v) * .06) * dt);
+    if (hand) me.v -= Math.sign(me.v) * Math.min(Math.abs(me.v), t.brake * 1.2 * dt);
+    const lock = Math.min(t.steer, Math.atan(9 * d.base * it.obj.scale.x / (me.v * me.v + .1))); // no tighter than the tyres could hold
+    me.steer += (-s * lock - me.steer) * Math.min(1, dt * 6);
+    const turn = me.v / (d.base * it.obj.scale.x) * Math.tan(me.steer), h = me.h + turn * dt, x = me.x + Math.sin(h) * me.v * dt, z = me.z + Math.cos(h) * me.v * dt;
+    const c = carHit(x, z, 1), crash = c && Math.hypot(c.x - x, c.z - z) < Math.hypot(c.x - me.x, c.z - me.z);
+    if (crash || boxHits(it, x, z, h) && !boxHits(it, me.x, me.z, me.h)) me.v *= Math.abs(me.v) > 1 ? -.25 : 0;
+    else { me.h = h; [me.x, me.z] = keep(x, z); }
+    me.lean += ((d.kind === 'bike' ? -Math.max(-.6, Math.min(.6, Math.atan(me.v * turn / 9.8))) : 0) - me.lean) * Math.min(1, dt * 8);
+    me.floor = world.floorAt(me.x, me.z, me.y); me.y += (me.floor - me.y) * Math.min(1, dt * 14); it.obj.position.set(me.x, me.y, me.z); it.obj.rotation.set(0, me.h, me.lean, 'YXZ');
+    for (const w of it.wheels) w.rotateX(me.v * dt / (d.radius * it.obj.scale.x)); for (const w of it.steers) w.o.quaternion.copy(w.q).multiply(q.setFromAxisAngle(UP, me.steer));
+    if (idle > .8 && Math.abs(me.v) > 1.5) me.yaw = turnTo(me.yaw, me.h + (me.v < 0 ? 0 : Math.PI), dt * 2.4);
+    if (me.eye) me.yaw += turn * dt;
+  }
+  me.update = dt => {
+    if (!body) return; idle += dt;
+    const f = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), s = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft');
+    me.on ? drive(dt, f, s) : walk(dt, f, s); mixer.update(dt);
+    // Camera on an arm behind the player, pulled in when a wall is in the way.
+    const top = me.y + (me.on ? me.on.drive.kind === 'bike' ? 1.45 : 1.5 : 1.45), cp = Math.cos(me.pitch), dir = v3.set(-Math.sin(me.yaw) * cp, Math.sin(me.pitch), -Math.cos(me.yaw) * cp); body.visible = !me.eye;
+    if (me.eye) { root.updateWorldMatrix(true, false); body.getObjectByName('Head').getWorldPosition(eyes); camera.position.copy(eyes).addScaledVector(dir, .12); camera.position.y += .1; }
+    else { let far = me.dist; for (let d = .5; d <= me.dist; d += .35) { const x = me.x - dir.x * d, z = me.z - dir.z * d, y = top - dir.y * d; if (y < heightAt(x, z) || world.hides(x, y, z)) { far = Math.max(.6, d - .5); break; } } camera.position.set(me.x - dir.x * far, Math.max(me.y + .3, top - dir.y * far), me.z - dir.z * far); }
+    camera.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
+  };
+  await me.become(localStorage.getItem('gs-person') || DEFAULT);
+  return me;
+}
