@@ -26,8 +26,10 @@ export function repaint(colors, group, to) { const a = rgb(group[0]), b = rgb(to
 export const library = new Map();
 export async function loadLibrary() {
   const [base, mine] = await Promise.all([json('/assets/library.json', []), load('assets', '/data/my-assets.json')]);
-  for (const a of base) library.set(a.id, a); for (const a of mine) library.set(a.id, { ...a, mine: true });
+  for (const a of base) library.set(a.id, a); for (const [id, d] of Object.entries(CAST)) library.set(id, { cat: 'People', size: [.8, 1.4, .4], rig: true, ...library.get(id), id, title: d.title }); for (const a of mine) library.set(a.id, { ...a, mine: true });
 }
+/** Someone with any mix of outfit, hair and extras; each call replaces the last. */
+export async function tryLook(look) { CAST.trial = look; library.set('trial', { id: 'trial', title: 'Trial', cat: 'People', rig: true }); files.delete('trial'); cache.delete('trial'); const n = await instance('trial'); library.delete('trial'); return n; }
 const saveMine = () => save('assets', [...library.values()].filter(a => a.mine).map(({ mine, ...a }) => a));
 export async function saveAsset(def) { library.set(def.id, { ...def, mine: true }); cache.delete(def.id); await saveMine(); }
 export async function deleteAsset(id) { if (!library.get(id)?.mine) return; library.delete(id); cache.delete(id); await saveMine(); }
@@ -149,7 +151,7 @@ export function thumbnail(id) {
   if (!shots.has(id)) { const p = line = line.catch(() => {}).then(async () => {
     if (!studio) { const r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setSize(168, 168, false); const s = new THREE.Scene(), l = new THREE.DirectionalLight('#ffe9c4', 2.5); l.position.set(-.5, .9, .8); s.add(new THREE.HemisphereLight('#e6ecff', '#ecd3b4', 1.9), l); studio = { r, s, c: new THREE.PerspectiveCamera(28, 1, .05, 500) }; }
     const { obj, box } = await instance(id), { r, s, c } = studio, m = box.getCenter(new THREE.Vector3()), d = box.getSize(new THREE.Vector3()).length() * 1.9 + .1;
-    c.position.set(m.x + d * .55, m.y + d * .4, m.z + d * .75); c.lookAt(m); s.add(obj); r.render(s, c); s.remove(obj); return r.domElement.toDataURL('image/webp', .85);
+    c.position.set(m.x + d * .55, m.y + d * .4, m.z + d * .75); c.lookAt(m); s.add(obj); r.render(s, c); s.remove(obj); obj.traverse(o => { if (o.name === 'face') o.material.map.dispose(); }); return r.domElement.toDataURL('image/webp', .85);
   }); shots.set(id, p); p.catch(() => shots.delete(id)); }
   return shots.get(id);
 }

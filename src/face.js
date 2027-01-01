@@ -10,7 +10,7 @@ export const MOODS = {
   neutral: ['open', 'flat', .12], calm: ['soft', 'tiny', .15], smile: ['open', 'smile', .35], happy: ['happy', 'grin', .6, 'note', .08], excited: ['wide', 'grin', .55, 'spark'], surprised: ['wide', 'o', .1, '!', 0, -.06], worried: ['sad', 'wavy', .1, 'sweat', -.05, .05], sad: ['sad', 'frown', .1, '', 0, .2], crying: ['tears', 'wavy', .5, '', 0, .14],
   annoyed: ['annoyed', 'pout', .1, 'dots', .06], angry: ['angry', 'teeth', .45, 'cross', 0, .08], sleepy: ['sleepy', 'tiny', .15, 'zz', .1, .16], yawn: ['closed', 'yawn', .2, '', 0, -.14], shy: ['side', 'wavy', 1, '', -.1, .1], thinking: ['up', 'pout', .1, '?', .12, -.05], focused: ['soft', 'flat', .05, '', 0, .1], smug: ['soft', 'cat', .3, '', .08, -.05], talking: ['open', 'talk', .2],
 };
-const COLS = 4, ROWS = 3, CELL = 448, SPLIT = .352;
+const COLS = 4, ROWS = 3, CELL = 400, SPLIT = .352;
 const shade = (h, t, to) => '#' + new THREE.Color(h).lerp(new THREE.Color(to), t).getHexString();
 
 // Shape of each kind of eye: how far the top and bottom lids open, tilt, iris size and where it looks, and the brow.
