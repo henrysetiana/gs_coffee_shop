@@ -17,5 +17,5 @@ function umbrella(c) {
 }
 const COLORS = ['#d9574a', '#4f7fa8', '#e3b23f', '#6f9a5a', '#a57ab8', '#3d4a68', '#e58aa0', '#57a39a'], made = new Map(), one = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k).clone(); };
 export const newUmbrella = (n = Math.floor(Math.random() * COLORS.length)) => one('u' + n, () => umbrella(COLORS[n % COLORS.length]));
-export const newCup = () => one('cup', () => thing([tint(cyl(.032, .025, .085, 12), '#f7efe0'), tint(cyl(.034, .034, .012, 12, .085), '#5a3a28'), tint(cyl(.0325, .029, .035, 12, .025), '#a5683c')]));
+export const newCup = () => { const o = one('cup', () => thing([tint(cyl(.032, .025, .085, 12), '#f7efe0'), tint(cyl(.034, .034, .012, 12, .085), '#5a3a28'), tint(cyl(.0325, .029, .035, 12, .025), '#a5683c')])); o.userData = { hot: true }; return o; };
 export const newBag = c => one('bag' + c, () => thing([tint(new THREE.BoxGeometry(.15, .17, .07).translate(0, -.15, 0), c), tint(new THREE.TorusGeometry(.04, .006, 4, 12).translate(0, -.045, 0), c), tint(new THREE.BoxGeometry(.06, .05, .05).translate(.02, -.05, 0), '#e2a03f')]));

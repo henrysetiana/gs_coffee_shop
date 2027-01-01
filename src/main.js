@@ -14,6 +14,8 @@ import { createSky, createWeather } from './sky.js';
 import { createRain } from './rain.js';
 import { createLampShadows } from './shadows.js';
 import { createPeople } from './people.js';
+import { createCritters } from './critters.js';
+import { createFx } from './fx.js';
 
 const $ = id => document.getElementById(id);
 const res = await fetch('/data/map.json');
@@ -78,8 +80,9 @@ let walking = false, held = null; const keys = {}, letGo = () => { for (const k 
 function look(x, z, dist = 330, from = [-.45, .8]) { orbit.target.set(x, 0, z); camera.position.set(x + dist * from[0], dist * .6, z + dist * from[1]); orbit.update(); }
 const crowd = []; // people who are walking about
 const me = await createPlayer({ crowd, scene, camera, world, solid, heightAt: (x, z) => hit(x, z)?.h || 0, keep, keys, cars: street.cars, clock });
-const shadows = createLampShadows({ renderer, scene, ink, roots: () => [world.root, me.root, people.root] }); renderer.shadowMap.autoUpdate = false; let drawn = 0;
+const shadows = createLampShadows({ renderer, scene, ink, roots: () => [world.root, me.root, people.root, critters.root] }); renderer.shadowMap.autoUpdate = false; let drawn = 0;
 const people = await createPeople({ scene, world, cars: street.cars, clock, weather, me, camera, crowd });
+const fx = createFx({ scene, camera, world, weather, clock, cars: street.cars, people, me }), critters = createCritters({ scene, world, people, weather, clock, me, camera, fx });
 const sky = createSky({ shadows, scene, ink, renderer, clock, weather, world, cars: street.cars, me }), { sun, dir: SUN } = sky, showClock = clockView(clock, weather), rain = createRain(scene, (x, z) => Math.max(world.roof(x, z), hit(x, z)?.h || 0)), drop = new THREE.Color();
 const MAP_HELP = 'Drag to move · right-drag to turn · scroll to zoom';
 function setWalk(on, x = orbit.target.x, z = orbit.target.z) {
@@ -89,10 +92,11 @@ function setWalk(on, x = orbit.target.x, z = orbit.target.z) {
     me.show(true, ...p, Math.hypot(to[0] - p[0], to[1] - p[1]) > 1 ? Math.atan2(to[0] - p[0], to[1] - p[1]) : 0); } else { const { x, z } = me; me.show(false); look(x, z, 160); $('help').textContent = MAP_HELP; }
   camera.fov = on ? 58 : 45; camera.updateProjectionMatrix();
 }
+const cat = () => walking && !me.on && !me.seat && !me.chair && !me.near ? critters.close(me.x, me.z) : null;
 const say = (id, t) => { const el = $(id); if (el.textContent !== t) el.textContent = t; };
 function hud() {
   const it = me.on, name = i => library.get(i.a)?.title || 'vehicle';
-  say('speed', it ? `${Math.round(Math.abs(me.v) * 3.6)} km/h` : ''); say('prompt', it ? Math.abs(me.v) < 4 ? `E – get off the ${name(it)}` : '' : me.seat ? 'E – stand up · 10 min pass' : me.chair ? 'E – sit down' : me.near ? `E – ride the ${name(me.near)}` : '');
+  say('speed', it ? `${Math.round(Math.abs(me.v) * 3.6)} km/h` : ''); say('prompt', it ? Math.abs(me.v) < 4 ? `E – get off the ${name(it)}` : '' : me.seat ? 'E – stand up · 10 min pass' : me.chair ? 'E – sit down' : me.near ? `E – ride the ${name(me.near)}` : cat() ? `E – pet ${cat().name} the cat` : '');
   say('help', it ? 'W S to drive · A D to steer · Space to brake · drag to look · V first person' : 'W A S D to walk · Shift to run · Space to jump · 1–9 expressions · drag to look · V first person');
 }
 const build = createBuilder({ clearTrees, scene, camera, orbit, dom: renderer.domElement, world, me, blocked, onOpen: () => { clock.begin('build', 'Building'); people.hold(true); if (walking) { setWalk(false); look(me.x, me.z, 38); } }, onClose: () => { clock.cancel('build'); people.hold(false); $('help').textContent = MAP_HELP; } });
@@ -104,7 +108,7 @@ const typing = e => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
 addEventListener('keydown', e => {
   if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; keys[e.code] = true; if (!e.repeat) held = { code: e.code, n: 0, quiet: 0 }; else if (held?.code === e.code) { held.n++; held.quiet = 0; } if (!walking) return;
   if (/^(Space|Arrow)/.test(e.code)) e.preventDefault(); if (e.repeat) return;
-  if (e.code === 'KeyE') me.use(); else if (e.code === 'Space') me.jump(); else if (e.code === 'KeyV') me.eye = !me.eye; else if (FEEL[e.code]) me.feel(FEEL[e.code]);
+  if (e.code === 'KeyE') { const c = cat(); if (c) { critters.pet(c); me.feel('happy'); } else me.use(); } else if (e.code === 'Space') me.jump(); else if (e.code === 'KeyV') me.eye = !me.eye; else if (FEEL[e.code]) me.feel(FEEL[e.code]);
 }); addEventListener('keyup', e => { keys[e.code] = false; held = null; });
 // A release can get lost when something else takes the keyboard (a list, a menu, another tab or window), so let go of everything then.
 addEventListener('blur', letGo); addEventListener('contextmenu', letGo); document.addEventListener('visibilitychange', letGo); addEventListener('focusin', e => { if (typing(e)) letGo(); });
@@ -123,7 +127,7 @@ function step(dt) {
   const tx = R * 2 / 4096 * 8; c.set(Math.round(c.x / tx) * tx, 0, Math.round(c.z / tx) * tx); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 1500);
   const sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 50; sc.far = 3600; sun.shadow.bias = -Math.max(.05, R * .0012) / 3550; sun.shadow.normalBias = Math.max(.03, R * .0007); sc.updateProjectionMatrix(); }
   rain.update(dt, camera.position, dir, weather.mix.rain, drop.copy(sky.colors.haze).multiplyScalar(1.25).addScalar(.05));
-  street.step(dt, walking ? me : null, people.crossing); world.update(dt, camera.position, walking ? me : null); people.update(dt); build.update();
+  street.step(dt, walking ? me : null, people.crossing); world.update(dt, camera.position, walking ? me : null); people.update(dt); critters.update(dt); fx.update(dt); build.update();
 }
 const v3 = new THREE.Vector3();
 function drawLabels() {
@@ -142,4 +146,4 @@ renderer.setAnimationLoop(t => { const real = Math.min(1, (t - last) / 1000), dt
   if (real > dt) clock.update(real - dt); // the clock keeps real time even when drawing is slow
   TIME.value = t / 1000; step(Math.max(0, dt)); render(); });
 $('load').remove();
-if (import.meta.env.DEV) window.game = { ink, keys, clock, weather, sky, look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, people, build, library, instance, TIME, cars: street.cars, nearestStreet, step };
+if (import.meta.env.DEV) window.game = { ink, keys, clock, weather, sky, look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, people, critters, fx, build, library, instance, TIME, cars: street.cars, nearestStreet, step };
