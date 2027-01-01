@@ -20,7 +20,7 @@ export async function createWorld(scene) {
     place(it) { if (!it.obj) return; it.obj.position.set(it.x, it.y, it.z); it.obj.rotation.set(0, it.r * Math.PI / 180, 0, 'YXZ'); it.obj.scale.setScalar(it.s); },
     async attach(it) {
       const job = it.job = {};
-      try { const n = await instance(it.a); if (it.job !== job || it.gone) return; it.obj?.removeFromParent(); Object.assign(it, { obj: n.obj, foot: n.foot, walls: n.walls, floors: n.floors, rooms: n.rooms, seats: n.seats, seated: null, reach: n.reach, box: n.box, drive: n.drive, wheels: n.wheels, steers: n.steers, mixers: n.mixers, moods: n.moods }); it.obj.userData.item = it; world.place(it); root.add(it.obj); }
+      try { const n = await instance(it.a); if (it.job !== job || it.gone) return; it.obj?.removeFromParent(); Object.assign(it, { obj: n.obj, foot: n.foot, walls: n.walls, floors: n.floors, rooms: n.rooms, seats: n.seats, lamps: n.lamps, seated: null, reach: n.reach, box: n.box, drive: n.drive, wheels: n.wheels, steers: n.steers, mixers: n.mixers, moods: n.moods }); it.obj.userData.item = it; world.place(it); root.add(it.obj); }
       catch (e) { console.warn(`Could not show "${it.a}":`, e.message); }
     },
     async add(d) { const it = { a: d.a, x: d.x, y: d.y || 0, z: d.z, r: d.r || 0, s: d.s || 1 }; items.push(it); await world.attach(it); return it; },
@@ -45,6 +45,8 @@ export async function createWorld(scene) {
     solid: (x, z, r = 0, skip) => items.find(it => it !== skip && it.obj?.position.y < 1.5 && within(it, 'walls', x, z, r)?.length),
     /** Height of the highest floor, kerb or paving at a point that can be stepped onto from height y. */
     floorAt(x, z, y = 0) { let h = 0; for (const it of items) for (const f of within(it, 'floors', x, z) || []) { const t = it.obj.position.y + f[5] * it.obj.scale.x; if (t > h && t < y + .4) h = t; } return h; },
+    /** Height of the highest roof or canopy over a point, 0 for open sky. */
+    roof(x, z) { let h = 0; for (const it of items) for (const f of within(it, 'rooms', x, z) || []) h = Math.max(h, it.obj.position.y + f[5] * it.obj.scale.x); return h; },
     /** Is this point inside a wall or a ceiling (for the camera)? */
     hides: (x, y, z) => items.some(it => within(it, 'rooms', x, z, .15)?.some(f => { const h = (y - it.obj.position.y) / it.obj.scale.x; return h > f[4] - .15 && h < f[5]; })),
     /** Does paving or a building of the scene cover this point? */

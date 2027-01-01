@@ -2,7 +2,7 @@
 // Polyfork rigs, so their walk, run, idle and riding animations all still fit. About 3.2 heads tall, 1.35 m.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MASK, sketchMaterial } from './style.js';
+import { LIT, MASK, sketchMaterial } from './style.js';
 import { faceMaterial, faceSheet } from './face.js';
 
 // ---------- skeleton: bone -> [parent, x, y, z] standing with arms out ----------
@@ -293,7 +293,7 @@ export const WARDROBE = { wear: Object.keys(OUTFITS), style: [...Object.keys(HAI
 const cloth = sketchMaterial({ vertexColors: true, side: THREE.DoubleSide, wash: 0, hatch: .05, figure: true });
 // Coloured line art: a slightly larger dark copy of the body seen from the inside.
 const line = new THREE.MeshBasicMaterial({ vertexColors: true, color: '#6b4440', side: THREE.BackSide });
-line.onBeforeCompile = s => { s.uniforms.uMask = MASK; s.fragmentShader = 'uniform float uMask;\n' + s.fragmentShader; s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed+=normalize(objectNormal)*clamp(.0022-(modelViewMatrix*vec4(0.,1.,0.,1.)).z*.00095,.0035,.016);'); s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight=mix(outgoingLight,vec3(.05,.025,.04),.45);\n#include <opaque_fragment>\n gl_FragColor.a=1.-.5*uMask;'); };
+line.onBeforeCompile = s => { s.uniforms.uMask = MASK; s.uniforms.uAmb = LIT.ambient; s.fragmentShader = 'uniform float uMask; uniform vec3 uAmb;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight*=mix(vec3(1.),uAmb,uMask);\n#include <opaque_fragment>'); s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed+=normalize(objectNormal)*clamp(.0022-(modelViewMatrix*vec4(0.,1.,0.,1.)).z*.00095,.0035,.016);'); s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight=mix(outgoingLight,vec3(.05,.025,.04),.45);\n#include <opaque_fragment>\n gl_FragColor.a=1.-.5*uMask;'); };
 
 /** Under a helmet, cap or peci only flat styles fit, so others are swapped for one that does. */
 const underHat = d => (d.wear === 'ojol' || d.extras?.some(e => e === 'cap' || e === 'peci')) && !/under|low/.test(d.style) ? (d.male ? 'under' : 'low') : d.style;

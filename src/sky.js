@@ -1,0 +1,90 @@
+// Day, night and weather: where the sun and moon are, the colours of sky and light, and every lamp on the map.
+import * as THREE from 'three';
+import { LIT } from './style.js';
+
+const C = h => new THREE.Color(h), mix = (a, b, t) => a + (b - a) * t, cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { const t = cl((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+// Hour: colours of the sky (top, horizon, glow near the sun), clouds (lit, shaded), haze, sunlight, light from above and below, and how bright it all is.
+const KEY = ['zen', 'hor', 'glow', 'cloud', 'shade', 'haze', 'sun', 'above', 'below'], N = ['#0c1538', '#26366a', '#2b3a70', '#46548a', '#1d2853', '#27355f', '#ff9a58', '#8fa4f0', '#5c5f9c'], D = ['#7cbce7', '#e7f3f3', '#ffeedb', '#fffcf3', '#ced7ec', '#e7f2e7', '#ffeed0', '#e2e9ff', '#ecd2b0'];
+const HOURS = [
+  [0, N, 0, .66, .32], [4.9, N, 0, .66, .32],
+  [5.7, ['#3a4c8c', '#e8a894', '#ffb27a', '#f2b4a4', '#6f6ea2', '#9a95ba', '#ff9a58', '#b8b0e4', '#a08c98'], .2, 1, .55],
+  [6.6, ['#73a4de', '#ffdfb6', '#ffc37d', '#ffe9d0', '#b9add0', '#eadfcc', '#ffc389', '#e4dcf4', '#e8c8a8'], 1.7, 1.45, .85],
+  [8.5, D, 2.45, 1.75, 1], [15, D, 2.45, 1.75, 1],
+  [16.7, ['#74a9d8', '#ffe4b6', '#ffcb80', '#fff0d0', '#c8b8d2', '#f2e6ca', '#ffd08a', '#ece2f0', '#ecc8a0'], 2.3, 1.6, .95],
+  [17.7, ['#556db4', '#ffa673', '#ff8450', '#ffb98f', '#8f6fa8', '#dea892', '#ff9a58', '#d8bfe0', '#d8a088'], 1.5, 1.25, .72],
+  [18.5, ['#28346f', '#9a6a9e', '#e0705f', '#8f6f9f', '#3d3d74', '#665a8e', '#ff9a58', '#a49cdc', '#806a94'], 0, .92, .46],
+  [19.4, N, 0, .66, .32], [24, N, 0, .66, .32],
+].map(([h, c, sun, sky, level]) => ({ h, c: c.map(C), sun, sky, level }));
+
+/** `edge`: how little noise it takes to make a cloud. `grey`: how much colour the sky loses. */
+export const WEATHER = {
+  sunny: { title: 'Sunny', edge: .58, grey: 0, dim: 1, sun: 1, sky: 1, rain: 0, heat: 0, far: 1, deg: 0 },
+  hot: { title: 'Hot', edge: .68, grey: 0, dim: 1, sun: 1.14, sky: 1.04, rain: 0, heat: 1, far: 1, deg: 4 },
+  cloudy: { title: 'Cloudy', edge: .3, grey: .6, dim: .94, sun: .2, sky: .98, rain: 0, heat: 0, far: .8, deg: -2 },
+  rain: { title: 'Rain', edge: .14, grey: .85, dim: .74, sun: .03, sky: .86, rain: 1, heat: 0, far: .5, deg: -5 },
+};
+const PARTS = ['edge', 'grey', 'dim', 'sun', 'sky', 'rain', 'heat', 'far'];
+
+export function createWeather(clock, saved = {}) {
+  let now = WEATHER[saved.now] ? saved.now : 'sunny', auto = saved.auto !== false, until = Number.isFinite(saved.until) ? saved.until : clock.minutes + 120, next = null, wet = now === 'rain' ? 1 : 0, last = clock.minutes;
+  const s = Object.fromEntries(PARTS.map(k => [k, WEATHER[now][k]]));
+  function change() {
+    const h = until / 60 % 24, day = h > 6 && h < 17, w = { sunny: 4, hot: h > 9 && h < 15 ? 3 : 0, cloudy: 2.5, rain: h > 12 && h < 19 ? 3 : 1.2 }; w[now] = 0;
+    let to = next; if (!to) { let r = Math.random() * Object.values(w).reduce((a, b) => a + b); for (const k in w) if ((r -= w[k]) <= 0) { to = k; break; } to ||= 'sunny'; } next = null;
+    if (to === 'rain' && now !== 'cloudy') { next = 'rain'; to = 'cloudy'; until += 30; } else until += to === 'rain' ? 60 + Math.random() * 90 : day ? 90 + Math.random() * 120 : 150 + Math.random() * 150; // clouds gather before it rains
+    now = to;
+  }
+  const weather = {
+    kinds: WEATHER, mix: s, get now() { return now; }, get auto() { return auto; }, set auto(v) { auto = v; until = clock.minutes + 90; next = null; }, get wet() { return wet; }, get saved() { return { now, auto, until }; },
+    set(k) { if (WEATHER[k]) { now = k; auto = false; next = null; } },
+    degrees: h => Math.round(25 + 7 * Math.max(0, Math.sin((h - 7) / 12 * Math.PI)) + (h > 7 && h < 18 || WEATHER[now].deg < 0 ? WEATHER[now].deg : 0)),
+    update(dt, snap) {
+      if (auto && clock.minutes > until + 600) until = clock.minutes; if (auto) for (let i = 0; i < 9 && clock.minutes >= until; i++) change();
+      const k = snap ? 1 : Math.min(1, dt / 2.2); for (const p of PARTS) s[p] += (WEATHER[now][p] - s[p]) * k;
+      const m = clock.minutes - last; last = clock.minutes; wet = snap ? s.rain : cl(wet + dt * .16 * s.rain - (s.rain < .3 ? Math.max(0, m) / 80 : 0)); // the ground dries in a bit over an hour
+    },
+  };
+  return weather;
+}
+
+/** When each kind of shop switches its lights off. */
+const CLOSES = { kopi: 22, laundry: 21, bakmi: 21, fotokopi: 20, klinik: 19 }, TAU = Math.PI * 2, MAX = 24;
+export function createSky({ scene, ink, renderer, clock, weather, world, cars, me }) {
+  const above = new THREE.HemisphereLight('#fff', '#fff', 1), sun = new THREE.DirectionalLight('#fff', 1), dir = new THREE.Vector3(), c = Object.fromEntries(KEY.map(k => [k, new THREE.Color()])), g = new THREE.Color(), MOON = C('#b4c6ff'), HOT = C('#ffe3a8');
+  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0006; sun.shadow.normalBias = .25; scene.add(above, sun, sun.target);
+  const u = ink.uniforms, lamps = new Map(), P = u.lampP.value, K = u.lampC.value, v = new THREE.Vector3(), sunDir = u.uSun.value, moonDir = u.uMoon.value;
+  const grey = (col, k, d) => { const l = col.r * .3 + col.g * .59 + col.b * .11; return col.lerp(g.setRGB(l * .88, l * .94, l * 1.04), k).multiplyScalar(d); };
+  const sky = { sun, dir, dark: 0, level: 1, colors: c,
+    update(dt, cam, snap) {
+      const h = clock.hour, w = weather.mix; let i = 0; while (HOURS[i + 1].h <= h && i < HOURS.length - 2) i++; const a = HOURS[i], b = HOURS[i + 1], t = (h - a.h) / (b.h - a.h);
+      KEY.forEach((k, n) => c[k].copy(a.c[n]).lerp(b.c[n], t)); for (const k of ['zen', 'hor', 'glow', 'cloud', 'shade', 'haze']) grey(c[k], w.grey * (k === 'glow' ? 1 : .9), k === 'shade' ? mix(1, .72, w.grey) : mix(1, .8, w.grey * w.grey)); grey(c.above, w.grey * .5, 1); grey(c.below, w.grey * .5, 1);
+      // Up in the east at 6, overhead around noon, down in the west at 18. The moon follows half a day later.
+      const turn = (h - 6) / 24 * TAU, arc = (o, q) => o.set(Math.cos(q), Math.sin(q), -.42).normalize(); arc(sunDir, turn); arc(moonDir, turn + Math.PI);
+      const day = sunDir.y > 0 && h > 5 && h < 18.4; dir.copy(day ? sunDir : moonDir); dir.y = Math.max(.17, dir.y); dir.normalize();
+      const rise = sm(0, .12, sunDir.y), moon = sm(0, .3, moonDir.y) * (1 - w.grey * .8);
+      if (day) { sun.color.copy(c.sun).lerp(HOT, w.heat * .35); sun.intensity = mix(a.sun, b.sun, t) * w.sun * rise; } else { sun.color.copy(MOON); sun.intensity = .62 * moon; }
+      above.color.copy(c.above); above.groundColor.copy(c.below); above.intensity = mix(a.sky, b.sky, t) * w.sky;
+      sky.level = mix(a.level, b.level, t) * w.dim; const dark = sky.dark = 1 - sky.level, night = sm(.5, .66, 1 - mix(a.level, b.level, t));
+      // Shared by all painted materials: how strong the light is, and what is switched on.
+      LIT.level.value = sky.level; LIT.ambient.value.copy(c.above).multiplyScalar(mix(.52, 1, sm(.3, .95, sky.level))); g.setRGB(1, 1, 1); LIT.ambient.value.lerp(g, sm(.7, 1, sky.level));
+      const on = sm(.38, .5, dark), late = h < 5 ? 0 : h > 22 ? cl((23.4 - h) / 1.4) : 1; LIT.lights.value.set(on, on * (h > 5 && h < 22 ? 1 : .12), on * late, on * (h >= 17 ? cl(1.25 - (h - 18) * .16, .08, .72) : h < 4.5 ? .07 : .3));
+      LIT.wet.value = weather.wet; LIT.rain.value = w.rain; LIT.mirror.value.copy(c.hor).lerp(c.zen, .35);
+      for (const k of ['zen', 'hor', 'glow', 'cloud', 'shade', 'haze']) u[k === 'cloud' ? 'uCloud' : k === 'shade' ? 'uShade' : 'u' + k[0].toUpperCase() + k.slice(1)].value.copy(c[k]);
+      u.uLevel.value = sky.level; u.uNight.value = night; u.uEdge.value = w.edge; u.uRain.value = w.rain; u.uHeat.value = w.heat * sm(8, 11, h) * (1 - sm(15.5, 17.5, h)); u.uWin.value = on;
+      light(dt, cam, h, dark, snap);
+    } };
+  /** Every lamp near the camera, each with its own moment to switch on. */
+  function light(dt, cam, h, dark, snap) {
+    const list = []; sky.indoors = 0;
+    const put = (key, x, y, z, r, col, power, want, tie) => { const D = Math.hypot(x - cam.x, y - cam.y, z - cam.z); if (D > 150) return; let s = lamps.get(key); if (!s) lamps.set(key, s = { v: want, c: new THREE.Color(col) }); s.v = snap ? want : s.v + (want - s.v) * Math.min(1, dt * 5); if (tie && me && Math.hypot(x - me.x, z - me.z) < 6) sky.indoors = Math.max(sky.indoors, s.v); if (s.v > .01) list.push([D - r, x, y, z, r, s.c, s.v * power]); };
+    for (const it of world.items) {
+      if (!it.obj || !it.lamps?.length) continue; const o = it.obj, s = o.scale.x, C = Math.cos(o.rotation.y), S = Math.sin(o.rotation.y), id = it.id ||= Math.random(), own = .4 + .1 * (id * 7 % 1);
+      it.lamps.forEach(([x, y, z, r, col, power, kind], n) => { const shuts = kind && CLOSES[kind], open = kind !== 'shop' && !shuts || h > 5 && h < (shuts || 24); put(id + n * 2, o.position.x + (x * C + z * S) * s, o.position.y + y * s, o.position.z + (z * C - x * S) * s, r * s, col, power, +(dark > own && open), !!kind); });
+      if (it.drive && me?.on === it) beam('me', o.position.x, o.position.z, Math.sin(me.h), Math.cos(me.h), (it.box.max.z) * s);
+    }
+    cars.forEach((q, n) => { if (q.x !== undefined) beam('c' + n, q.x, q.z, -Math.sin(q.a), -Math.cos(q.a), 1.6); });
+    function beam(k, x, z, fx, fz, f) { const on = +(dark > .36); put(k + 'a', x + fx * (f + 1.2), .5, z + fz * (f + 1.2), 3, '#fff0c4', .8, on); put(k + 'b', x + fx * (f + 4), .7, z + fz * (f + 4), 5, '#fff0c4', .55, on); }
+    list.sort((a, b) => a[0] - b[0]); const n = u.lampN.value = Math.min(MAX, list.length); for (let i = 0; i < n; i++) { const [, x, y, z, r, col, p] = list[i], fade = list.length > MAX && i > MAX - 5 ? (MAX - i) / 5 : 1; P[i].set(x, y, z, r); K[i].set(col.r, col.g, col.b).multiplyScalar(p * fade); }
+  }
+  return sky;
+}

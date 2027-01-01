@@ -23,3 +23,11 @@ button:disabled{opacity:.45;cursor:default}button[aria-pressed=true]{background:
 fieldset{border:1.5px solid #b8a888;border-radius:9px;margin:0;padding:4px 8px 8px;min-width:0}legend{font-size:12px}.swatch{display:flex;flex-direction:column;align-items:center;font-size:10.5px}.swatch input{width:100%;height:26px;padding:0;border:1.5px solid #33291f;border-radius:6px;background:none;cursor:pointer}
 .building #credit{display:none}.building .lb{opacity:.55}
 @media(max-width:900px){#inspector{right:12px;top:auto;bottom:44px;z-index:2}#library{top:36%}#workshop section{grid-template-columns:1fr;grid-template-rows:auto 45% auto;overflow:auto}}
+
+#sky-ui{position:fixed;top:12px;right:14px;display:flex;flex-direction:column;align-items:flex-end;gap:7px;z-index:1}.building #sky-ui{right:364px}.building:has(#inspector:not([hidden])) #sky-ui{right:626px}
+#clock{display:flex;align-items:center;gap:9px;padding:3px 14px 4px 9px;border-width:2.5px;border-radius:14px 10px 16px 9px}#clock .icon{width:36px;height:36px}#clock svg{display:block;width:100%;height:100%}
+#clock .when{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;min-width:118px}#clock b{font-size:21px;font-variant-numeric:tabular-nums}#clock small{font-size:12px;white-space:nowrap}#clock.paused b{opacity:.55}
+#skies{background:#fff9ea;border:2.5px solid #33291f;border-radius:12px 15px 10px 14px;padding:8px 12px 10px;font-size:12px;display:flex;flex-direction:column;gap:5px}#skies button{font-size:13px;padding:2px 9px 3px}#skies .row{gap:6px}
+.plus{position:absolute;right:100%;top:8px;margin-right:8px;white-space:nowrap;font-weight:700;color:#33291f;background:#ffe6ad;border:2px solid #33291f;border-radius:10px 13px 9px 12px;padding:1px 9px 3px;opacity:0;pointer-events:none}.plus.go{animation:plus 2.4s ease-out}
+@keyframes plus{0%{opacity:0;transform:translateY(10px)}12%,70%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-10px)}}
+@media(max-width:1000px){#sky-ui,.building #sky-ui,.building:has(#inspector:not([hidden])) #sky-ui{top:108px;left:14px;right:auto;align-items:flex-start}.plus{right:auto;left:100%;margin:0 0 0 8px}}

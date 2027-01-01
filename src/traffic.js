@@ -10,7 +10,7 @@ export function traffic(map, scene, count = 420) {
   for (const r of map.roads) if (r.k === 0) { const p = pts(r.p); add(p, r); if (!r.o) add([...p].reverse(), r); }
   const box = (x, y, z, X, Y, Z) => new RoundedBoxGeometry(x, y, z, 3, Math.min(x, y, z) * .38).translate(X, Y, Z), wheel = (x, z) => new THREE.CylinderGeometry(.36, .36, .25, 16).rotateZ(Math.PI / 2).translate(x, .34, z);
   const geo = parts([box(1.75, .65, 4.1, 0, .72, 0), '#ffffff'], [box(1.55, .62, 2.3, 0, 1.33, .25), '#51727a'], [box(1.5, .16, 2, 0, 1.66, .25), '#ffffff'], [box(1.5, .12, .1, 0, .5, -2.05), '#5a5560'], [box(1.5, .12, .1, 0, .5, 2.05), '#5a5560'], ...[-.58, .58].flatMap(x => [[box(.3, .18, .08, x, .78, -2.03), '#fff0b8'], [box(.3, .16, .08, x, .8, 2.03), '#d9574a']]), ...[[-.8, 1.3], [.8, 1.3], [-.8, -1.3], [.8, -1.3]].map(a => [wheel(...a), '#2c2622']));
-  const mesh = new THREE.InstancedMesh(geo, sketchMaterial({ vertexColors: true, wash: .05 }), count); mesh.castShadow = true; mesh.frustumCulled = false;
+  const mesh = new THREE.InstancedMesh(geo, sketchMaterial({ vertexColors: true, wash: .05, glow: [['#fff0b8', 'x'], ['#d9574a', 'x']] }), count); mesh.castShadow = true; mesh.frustumCulled = false;
   const cols = ['#f4f0e4', '#f4f0e4', '#c9ccc8', '#474747', '#b8412f', '#e3a93d', '#3f7480', '#8a9a5b'].map(c => new THREE.Color(c)), pickWay = () => ways[Math.floor(Math.random() * ways.length)];
   const cars = Array.from({ length: count }, (_, i) => { mesh.setColorAt(i, cols[i % cols.length]); return { w: pickWay(), i: 1, s: 0, v: .8 + Math.random() * .4, a: 0, side: Math.random() }; });
   scene.add(mesh);

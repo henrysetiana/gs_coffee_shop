@@ -14,8 +14,18 @@ const post = async (path, data) => { const r = await fetch('/__studio/' + path, 
 export const save = async (name, list) => DEV ? post('save/' + name, list) : localStorage.setItem('gs-' + name, JSON.stringify(list));
 export const load = async (name, file) => (!DEV && JSON.parse(localStorage.getItem('gs-' + name) || 'null')) || json(file, []);
 
+// Paint that shines: ceiling lamps, hanging bulbs, lit windows (plain glass by day), the head of the street light.
+const GLOW = [['#fff3cf', 'x'], ['#ffe2a0', 'x'], ['#f0c778', 'x', '#5f8f98'], ['#f0efee', 'x']];
+// Lamps that light up what is around them: [x, y, z, reach in metres, colour, strength, shop whose hours they keep].
+const WARM = '#ffc27a', BULB = { '#fff3cf': [4.6, WARM, 1.1], '#ffe2a0': [3.6, '#ffc98a', .5, 'kopi'] }, MODEL_LAMPS = { 'avenue-street-light': [[0, 9, 2.2, 15, '#ffd79a', 1.6], [0, 3.2, 2.6, 6.5, '#ffd79a', .9]], 'kyoto-drinks-vending-machine': [[0, 1.1, .9, 2.8, '#dff1ff', .8]], 'mumbai-vada-pav-cart': [[.1, 1.75, .2, 3, WARM, .8]], 'manila-fish-ball-cart': [[0, 1.6, 0, 2.8, WARM, .8]], 'coffee-kiosk': [[0, 2.5, 1.6, 5, WARM, .9]], 'campus-coffee-kiosk': [[0, 2.3, 1.1, 4, WARM, .9]], 'food-truck': [[1.6, 2.2, 0, 4, WARM, .8]], 'bus-stop-shelter': [[0, 2.3, .2, 4, '#e8f2ff', .7]] };
+function lampsIn(id, parts, root) {
+  const out = [], f = fit(id), m = Object.keys(MODEL_LAMPS).find(n => id.startsWith(n)); if (m) for (const [x, y, z, r, ...o] of MODEL_LAMPS[m]) out.push([x * f[0], y * f[1], z * f[2], r, ...o]);
+  parts?.forEach(p => { const b = SHAPES[p.k] && BULB[p.color]; if (b) out.push([p.p[0], p.p[1] - .1, p.p[2], ...b]); });
+  const shop = /^my-ruko-(\w+)/.exec(id)?.[1]; if (shop && shop !== 'sewa') { const w = (root.max.x - root.min.x) / 2; for (const x of w > 4 ? [-w / 2, w / 2] : [0]) out.push([x, 2.6, -3, 6, '#ffe2b8', 1.25, shop === 'toserba' ? 'always' : shop]); }
+  return out;
+}
 // Indexed by [see-through][both sides], as each model asks for.
-const MAT = [{ wash: .13, washScale: .35, hatch: .2 }, { wash: 0, hatch: 0, transparent: true, opacity: .3, depthWrite: false }].map(o => [THREE.FrontSide, THREE.DoubleSide].map(side => sketchMaterial({ vertexColors: true, side, ...o })));
+const MAT = [{ wash: .13, washScale: .35, hatch: .2 }, { wash: 0, hatch: 0, transparent: true, opacity: .3, depthWrite: false }].map(o => [THREE.FrontSide, THREE.DoubleSide].map(side => sketchMaterial({ vertexColors: true, side, glow: GLOW, ...o })));
 const kind = m => [+(m.transparent || m.opacity < 1), +(m.side === THREE.DoubleSide)];
 const hex = (r, g, b) => '#' + new THREE.Color(r, g, b).getHexString();
 
@@ -151,7 +161,7 @@ export function template(id) {
     if (def.parts) each.forEach((o, i) => { const p = def.parts[i], b = new THREE.Box3().setFromObject(o), r = [b.min.x, b.max.x, b.min.z, b.max.z, b.min.y, b.max.y]; if (p.k === 'box' && !p.r[0] && !p.r[2] && !(p.r[1] % 90) && b.max.y <= .3 && b.max.x - b.min.x > .3 && b.max.z - b.min.z > .3) floors.push(r); else if (SHAPES[p.k] && !p.glass && b.max.y > 2 && b.max.x - b.min.x + b.max.z - b.min.z > 2) rooms.push(r); });
     if (def.parts) { joinShapes(root, def.parts); root.updateMatrixWorld(true); }
     const foot = walls.length ? [0, 1, 2, 3].map(i => Math[i % 2 ? 'max' : 'min'](...walls.map(w => w[i]))) : null;
-    return { root, box, foot, walls, floors, rooms, seats: seatsIn(root), reach: Math.hypot(Math.max(-box.min.x, box.max.x), Math.max(-box.min.z, box.max.z)), drive: src && wheels.length > 1 ? { kind: src.drive, seat: src.seat, top: src.top, base: Math.max(.8, Math.max(...zs) - Math.min(...zs)), radius: Math.max(.15, wheels[0].y) } : null };
+    return { root, box, foot, walls, floors, rooms, seats: seatsIn(root), lamps: lampsIn(id, def.parts, box), reach: Math.hypot(Math.max(-box.min.x, box.max.x), Math.max(-box.min.z, box.max.z)), drive: src && wheels.length > 1 ? { kind: src.drive, seat: src.seat, top: src.top, base: Math.max(.8, Math.max(...zs) - Math.min(...zs)), radius: Math.max(.15, wheels[0].y) } : null };
   })(); cache.set(id, p); p.catch(() => cache.delete(id)); }
   return cache.get(id);
 }
