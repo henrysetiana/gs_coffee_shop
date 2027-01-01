@@ -4,11 +4,11 @@ import * as THREE from 'three';
 import { MASK, sketchMaterial } from './style.js';
 
 const EYES = ['open', 'closed', 'happy', 'wide', 'soft', 'sad', 'annoyed', 'angry', 'sleepy', 'side', 'up', 'tears'];
-const MOUTHS = ['flat', 'smile', 'grin', 'o', 'frown', 'wavy', 'teeth', 'pout', 'yawn', 'cat', 'tiny', 'talk'];
+const MOUTHS = ['flat', 'smile', 'grin', 'o', 'frown', 'wavy', 'teeth', 'pout', 'none', 'cat', 'tiny'];
 /** mood: [eyes, mouth, blush 0-1, mark over the head, head tilt, head nod] */
 export const MOODS = {
   neutral: ['open', 'flat', .12], calm: ['soft', 'tiny', .15], smile: ['open', 'smile', .35], happy: ['happy', 'grin', .6, 'note', .08], excited: ['wide', 'grin', .55, 'spark'], surprised: ['wide', 'o', .1, '!', 0, -.06], worried: ['sad', 'wavy', .1, 'sweat', -.05, .05], sad: ['sad', 'frown', .1, '', 0, .2], crying: ['tears', 'wavy', .5, '', 0, .14],
-  annoyed: ['annoyed', 'pout', .1, 'dots', .06], angry: ['angry', 'teeth', .45, 'cross', 0, .08], sleepy: ['sleepy', 'tiny', .15, 'zz', .1, .16], yawn: ['closed', 'yawn', .2, '', 0, -.14], shy: ['side', 'wavy', 1, '', -.1, .1], thinking: ['up', 'pout', .1, '?', .12, -.05], focused: ['soft', 'flat', .05, '', 0, .1], smug: ['soft', 'cat', .3, '', .08, -.05], talking: ['open', 'talk', .2],
+  annoyed: ['annoyed', 'pout', .1, 'dots', .06], angry: ['angry', 'teeth', .45, 'cross', 0, .08], sleepy: ['sleepy', 'tiny', .15, 'zz', .1, .16], yawn: ['sleepy', 'yawn', .2], shy: ['side', 'wavy', 1, '', -.1, .1], thinking: ['up', 'pout', .1, '?', .12, -.05], focused: ['soft', 'flat', .05, '', 0, .1], smug: ['soft', 'cat', .3, '', .08, -.05], talking: ['open', 'talk', .2],
 };
 const COLS = 4, ROWS = 3, CELL = 400, SPLIT = .352;
 const shade = (h, t, to) => '#' + new THREE.Color(h).lerp(new THREE.Color(to), t).getHexString();
@@ -49,7 +49,7 @@ function mouth(x, d, kind) {
   if (kind === 'flat') { Q([-15, 0], [0, 2, 15, 0]); x.stroke(); } else if (kind === 'smile') { Q([-21, -5], [0, 12, 21, -5]); x.stroke(); } else if (kind === 'grin') open(27, -10, 27);
   else if (kind === 'o') { x.beginPath(); x.ellipse(0, 4, 10, 14, 0, 0, 7); x.fillStyle = '#9c3438'; x.fill(); x.stroke(); } else if (kind === 'frown') { Q([-18, 7], [0, -9, 18, 7]); x.stroke(); } else if (kind === 'wavy') { Q([-21, 1], [-14, -8, -7, 0], [0, 8, 7, 0], [14, -8, 21, 1]); x.stroke(); }
   else if (kind === 'teeth') { x.beginPath(); x.moveTo(-23, 5); x.quadraticCurveTo(0, -13, 23, 5); x.quadraticCurveTo(22, 15, 15, 14); x.quadraticCurveTo(0, 7, -15, 14); x.quadraticCurveTo(-22, 15, -23, 5); x.closePath(); x.fillStyle = '#fffaf3'; x.fill(); x.stroke(); x.lineWidth = 2.5; for (const k of [-9, 0, 9]) { x.beginPath(); x.moveTo(k, -4); x.lineTo(k, 9); x.stroke(); } }
-  else if (kind === 'pout') { Q([-9, 4], [3, -7, 17, 1]); x.stroke(); x.globalAlpha = .4; x.lineWidth = 3; Q([-3, 14], [4, 16, 10, 13]); x.stroke(); } else if (kind === 'yawn') open(19, -19, 35, .35); else if (kind === 'cat') { Q([-22, -4], [-12, 11, 0, -2], [12, 11, 22, -4]); x.stroke(); } else if (kind === 'tiny') { Q([-9, -1], [0, 5, 9, -1]); x.stroke(); } else if (kind === 'talk') open(16, -7, 16);
+  else if (kind === 'pout') { Q([-9, 4], [3, -7, 17, 1]); x.stroke(); x.globalAlpha = .4; x.lineWidth = 3; Q([-3, 14], [4, 16, 10, 13]); x.stroke(); } else if (kind === 'cat') { Q([-22, -4], [-12, 11, 0, -2], [12, 11, 22, -4]); x.stroke(); } else if (kind === 'tiny') { Q([-9, -1], [0, 5, 9, -1]); x.stroke(); }
   x.restore();
 }
 /** The sheet of all eyes and mouths for one person. */
@@ -63,13 +63,26 @@ export function faceSheet(d) {
   }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
+// A mouth drawn by the graphics card, for talking and yawning: half width, opening, roundness (0 = lens, 1 = oval) and
+// how far the corners turn up, all in the 512-pixel units of the face drawing. Any value in between works, so it moves smoothly.
+const ink = h => 'vec3(' + new THREE.Color(h).toArray().map(v => v.toFixed(4)).join(',') + ')';
+const LIPS = `uniform vec4 uLip;
+  float seg(vec2 p,vec2 a,vec2 b){ vec2 q=p-a,d=b-a; return length(q-d*clamp(dot(q,d)/max(dot(d,d),1e-4),0.,1.)); }
+  vec2 lipsAt(float t){ float e=pow(max(0.,1.-t*t),mix(.85,.5,uLip.z)), c=uLip.w*(.5-t*t); return vec2(c-uLip.y*mix(.22,.34,uLip.z)*e, c+uLip.y*mix(.78,.66,uLip.z)*e); }
+  vec3 lips(vec3 skin,vec2 p){ if(abs(p.x)>uLip.x+8.||p.y<-uLip.y-16.||p.y>uLip.y+16.) return skin;
+    float d=1e3; vec2 a=vec2(-uLip.x,0.), ya=lipsAt(-1.); for(int i=1;i<=12;i++){ float t=-cos(float(i)*.2617994); vec2 y=lipsAt(t); float x=t*uLip.x; d=min(d,min(seg(p,vec2(a.x,ya.x),vec2(x,y.x)),seg(p,vec2(a.x,ya.y),vec2(x,y.y)))); a.x=x; ya=y; }
+    float t=p.x/uLip.x, px=max(fwidth(p.x),.6); vec2 y=lipsAt(clamp(t,-1.,1.)); vec3 c=skin;
+    if(abs(t)<1.&&p.y>y.x&&p.y<y.y){ c=${ink('#6b2230')}; vec2 q=(p-vec2(0.,uLip.w*.5+uLip.y*.74))/vec2(uLip.x*.74,max(uLip.y*.36,1.)); c=mix(c,${ink('#ee8a80')},smoothstep(1.08,.92,length(q))); float teeth=min(8.,uLip.y*.22)*(1.-.45*uLip.z); c=mix(c,${ink('#fffaf3')},smoothstep(.7,-.7,p.y-y.x-teeth)*smoothstep(8.,14.,uLip.y)*step(abs(t),.86)); }
+    return mix(c,${ink('#8a3530')},smoothstep(2.5+px*.5,2.5-px*.5,d)); }
+`;
 const cell = i => new THREE.Vector2(i % COLS, ROWS - 1 - Math.floor(i / COLS));
 /** Each person on the map has a face material of their own, so moods are independent. */
 export function faceMaterial(map) {
-  const m = sketchMaterial({ map, wash: 0, hatch: 0, figure: true, soft: true }), paint = m.onBeforeCompile, u = m.userData.face = { uEye: { value: cell(0) }, uMouth: { value: cell(0) }, uBlush: { value: .2 } };
-  m.onBeforeCompile = s => { paint(s); Object.assign(s.uniforms, u); s.fragmentShader = 'uniform vec2 uEye,uMouth; uniform float uBlush;\n' + s.fragmentShader.replace('#include <map_fragment>', `{ vec2 k=vec2(${(1 / COLS).toFixed(5)},${(1 / ROWS).toFixed(5)}), gx=dFdx(vMapUv)*k, gy=dFdy(vMapUv)*k; vec2 c=vMapUv.y>${SPLIT}?uEye:uMouth; diffuseColor*=textureGrad(map,(c+clamp(vMapUv,.01,.99))*k,gx,gy);
+  const m = sketchMaterial({ map, wash: 0, hatch: 0, figure: true, soft: true }), paint = m.onBeforeCompile, u = m.userData.face = { uEye: { value: cell(0) }, uMouth: { value: cell(0) }, uBlush: { value: .2 }, uLip: { value: new THREE.Vector4() } };
+  m.onBeforeCompile = s => { paint(s); Object.assign(s.uniforms, u); s.fragmentShader = 'uniform vec2 uEye,uMouth; uniform float uBlush;\n' + LIPS + s.fragmentShader.replace('#include <map_fragment>', `{ vec2 k=vec2(${(1 / COLS).toFixed(5)},${(1 / ROWS).toFixed(5)}), gx=dFdx(vMapUv)*k, gy=dFdy(vMapUv)*k; vec2 c=vMapUv.y>${SPLIT}?uEye:uMouth; diffuseColor*=textureGrad(map,(c+clamp(vMapUv,.01,.99))*k,gx,gy);
+    if(uLip.x>.5) diffuseColor.rgb=lips(diffuseColor.rgb,vec2(vMapUv.x-.5,.248-vMapUv.y)*512.);
     vec2 b=vec2(abs(vMapUv.x-.5)-.225,vMapUv.y-.335)*vec2(1.,1.5); float bl=exp(-dot(b,b)*420.); float st=smoothstep(.3,.1,abs(fract((vMapUv.x+vMapUv.y*.45)*46.)-.5))*smoothstep(.5,.8,bl)*step(.5,uBlush); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.90,.28,.24),bl*uBlush*.55+st*.3*uBlush); }`); };
-  m.customProgramCacheKey = () => 'face'; return m;
+  m.customProgramCacheKey = () => 'face-lips'; return m;
 }
 
 // ---------- small marks over the head, as in comics ----------
@@ -86,22 +99,42 @@ function markMaterial(k) {
   return markMats[k];
 }
 
+// ---------- talking and yawning ----------
+// Mouth shapes of speech: half width, opening, roundness.
+const SOUNDS = { a: [18, 29, .5], e: [19, 20, .35], i: [20, 13, .25], o: [13, 24, .95], u: [9, 15, 1], m: [14, 0, .2] };
+const ramp = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+/** Speech as people do it: phrases of a few syllables, each opening and closing at its own length, then a pause for breath. */
+function speech() {
+  let left = Math.round(rnd(4, 9)), t = 0, len = .12, sound = SOUNDS.m, loud = 0; const want = [14, 0, .2];
+  return dt => { if ((t += dt) >= len) { t = 0; if (left-- > 0) { sound = SOUNDS[one(['a', 'a', 'e', 'i', 'o', 'u', 'e', 'a', 'm'])]; len = rnd(.13, .24) * (left ? 1 : 1.6); loud = rnd(.55, 1) * (left ? 1 : .7); } else { sound = SOUNDS.m; len = rnd(.3, .95); left = Math.round(rnd(4, 11)); loud = 0; } }
+    const k = Math.sin(Math.min(1, t / len) * Math.PI) ** .7; want[0] = sound[0]; want[1] = sound[1] * loud * (.25 + .75 * k); want[2] = sound[2]; return want; };
+}
+/** One yawn, about 4 seconds: [half width, opening, roundness], how closed the eyes are, and the head going back then down. */
+function yawn(t) { const s = ramp(.25, 1.7, t) * (1 - ramp(2.75, 3.5, t)), small = .12 * ramp(0, .4, t) * (1 - ramp(3.3, 3.8, t)), o = Math.max(s, small); return { lip: [11 + 11 * s, 56 * o * (1 + .012 * Math.sin(t * 17) * s), .35 + .65 * Math.min(1, o * 2)], eyes: t > .75 && t < 3.35 ? 'closed' : 'sleepy', nod: -.2 * s + .1 * ramp(3, 3.8, t) * (1 - ramp(4.6, 5.6, t)), tilt: .05 * s }; }
+
 // ---------- behaviour ----------
 const Y = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), eu = new THREE.Euler(), rnd = (a, b) => a + Math.random() * (b - a), one = l => l[Math.floor(Math.random() * l.length)];
 /** Feelings of one person. `who` = { rest: [moods they drift between], near: moods when you come close }. */
 export function createMood(body, who) {
   let face, head; body.traverse(o => { if (o.name === 'face') face = o; else if (o.name === 'Head') head = o; }); if (!face || !head) return null;
   face.material = faceMaterial(face.material.map); const u = face.material.userData.face, mark = new THREE.Sprite(); mark.visible = false; mark.position.set(.2, .46, .04); head.add(mark);
-  const me = { now: '', hold: 0, until: 0, turn: 0, tilt: 0, nod: 0, blink: rnd(.5, 4), t: 0, met: false, age: 9 };
+  const me = { now: '', hold: 0, until: 0, turn: 0, tilt: 0, nod: 0, blink: rnd(.5, 4), t: 0, met: false, age: 9 }, lip = [12, 0, .2], pose = new THREE.Quaternion(), shown = new THREE.Quaternion(9); let moving = false, say = speech();
   /** Feel something for `time` seconds; nothing weaker may interrupt it. */
-  me.feel = (mood, time = 3, strength = 1) => { if (!MOODS[mood] || me.t < me.until && strength < me.hold) return; if (mood !== me.now) { me.now = mood; me.age = 0; const k = MOODS[mood][3]; mark.visible = !!k; if (k) mark.material = markMaterial(k); } me.hold = strength; me.until = me.t + time; };
+  me.feel = (mood, time = 3, strength = 1) => { if (!MOODS[mood] || me.t < me.until && strength < me.hold) return; if (mood !== me.now) { me.now = mood; me.age = 0; say = speech(); const k = MOODS[mood][3]; mark.visible = !!k; if (k) mark.material = markMaterial(k); } me.hold = strength; me.until = me.t + (mood === 'yawn' ? Math.max(time, 4.6) : time); };
   /** dt in seconds; look = angle to whoever they look at, or null. Call after the walk animation has posed the body. */
   me.update = (dt, look = null) => {
     me.t += dt; me.age += dt; if (me.t >= me.until) { me.hold = 0; me.feel(one(who.rest), rnd(3.5, 8), 0); }
-    const [e, m, blush, , tilt = 0, nod = 0] = MOODS[me.now]; let ey = EYES.indexOf(e), mo = MOUTHS.indexOf(m);
-    if ((me.blink -= dt) < 0) { if (me.blink < -.12) me.blink = rnd(1.6, 5); else if (!/closed|happy/.test(e)) ey = 1; } if (m === 'talk' && Math.sin(me.t * 13) + Math.sin(me.t * 7.3) < .1) mo = 10;
+    const [e, m, blush, , tilt = 0, nod = 0] = MOODS[me.now]; let ey = EYES.indexOf(e), mo = MOUTHS.indexOf(m), nodTo = nod, tiltTo = tilt, want = [12, 0, .2], curl = 3;
+    if (m === 'talk') { want = say(dt); nodTo += .03 * Math.sin(me.t * 2.3) + want[1] * .0016; tiltTo += .045 * Math.sin(me.t * .9); moving = true; }
+    else if (m === 'yawn') { const y = yawn(me.age % 9); want = y.lip; ey = EYES.indexOf(y.eyes); nodTo = y.nod; tiltTo = y.tilt; curl = 1; moving = true; }
+    // Lips follow with a little inertia, and always close before another expression takes over.
+    if (moving) { const f = 1 - Math.exp(-dt * (m === 'yawn' ? 14 : 22)); lip.forEach((v, i) => lip[i] += (want[i] - v) * f); if (!/talk|yawn/.test(m) && lip[1] < 1.2) moving = false; if (moving) mo = MOUTHS.indexOf('none'); }
+    moving ? u.uLip.value.set(lip[0], lip[1], lip[2], curl) : u.uLip.value.set(0, 0, 0, 0);
+    if ((me.blink -= dt) < 0) { if (me.blink < -.12) me.blink = rnd(1.6, 5); else if (!/closed|happy/.test(e)) ey = 1; }
     u.uEye.value.copy(cell(ey)); u.uMouth.value.copy(cell(mo)); u.uBlush.value += (blush - u.uBlush.value) * Math.min(1, dt * 4);
-    const k = Math.min(1, dt * 5), to = look == null || Math.abs(look) > 2 ? 0 : Math.max(-1, Math.min(1, look)); me.turn += (to - me.turn) * k; me.tilt += (tilt - me.tilt) * k; me.nod += (nod - me.nod) * k; head.quaternion.premultiply(q.setFromEuler(eu.set(me.nod, me.turn, me.tilt, 'YXZ')));
+    const k = Math.min(1, dt * 5), to = look == null || Math.abs(look) > 2 ? 0 : Math.max(-1, Math.min(1, look)); me.turn += (to - me.turn) * k; me.tilt += (tiltTo - me.tilt) * k; me.nod += (nodTo - me.nod) * k; 
+    if (head.quaternion.equals(shown)) head.quaternion.copy(pose); // the animation left the head alone: do not turn it twice
+    pose.copy(head.quaternion); shown.copy(head.quaternion.premultiply(q.setFromEuler(eu.set(me.nod, me.turn, me.tilt, 'YXZ'))));
     if (mark.visible) { const a = Math.min(1, me.age * 6), s = .17 * a * (1 + .35 * Math.sin(a * Math.PI)); mark.scale.set(s, s, s); mark.position.y = .46 + .012 * Math.sin(me.t * 4); if (me.age > 2.6) mark.visible = false; }
   };
   /** React to the player at distance d, moving at speed v (m/s), in a vehicle or not. */
