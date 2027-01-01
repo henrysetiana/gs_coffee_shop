@@ -21,7 +21,7 @@ const GLOW = [['#fff3cf', 'x'], ['#ffe2a0', 'x'], ['#f0c778', 'x', '#5f8f98'], [
 const WARM = '#ffc98c', DOWN = [0, -1, 0], lamp = (at, r, col, power, dir, angle, more) => ({ at, r, col, power, dir, cos: Math.cos(angle * Math.PI / 180), ...more });
 const BULB = { '#fff3cf': p => lamp([p[0], p[1] - .02, p[2]], 5.6, WARM, 3, DOWN, 76, { halo: .45, cast: true }), '#ffe2a0': p => lamp([p[0], p[1] - .03, p[2]], 4.6, '#ffc080', 2.6, DOWN, 60, { halo: .6, cast: true, shop: 'kopi' }) };
 const MODEL_LAMPS = {
-  'avenue-street-light': [lamp([0, 8.94, 2.2], 19, '#ffd9a0', 4.6, [0, -1, .06], 60, { halo: 1, beam: 1, cast: true })],
+  'avenue-street-light': [lamp([0, 9.79, 2.19], 19, '#ffd9a0', 6, DOWN, 54, { halo: .6, beam: 1, cast: true })],
   'kyoto-drinks-vending-machine': [lamp([0, 1.15, .42], 3.6, '#dcecff', 2.2, [0, -.25, 1], 80)],
   'mumbai-vada-pav-cart': [lamp([.1, 1.86, .1], 3.4, WARM, 2.2, DOWN, 72)], 'manila-fish-ball-cart': [lamp([0, 1.66, 0], 3.4, WARM, 2.2, DOWN, 72)],
   'coffee-kiosk': [lamp([0, 2.8, 1.4], 5, WARM, 2.8, DOWN, 75)], 'campus-coffee-kiosk': [lamp([0, 2.25, .9], 4, WARM, 2.6, DOWN, 75)], 'food-truck': [lamp([1.9, 2.4, 0], 4, WARM, 2.4, [.5, -1, 0], 75)], 'bus-stop-shelter': [lamp([0, 2.3, .1], 4.8, '#e8f2ff', 2.6, DOWN, 75, { cast: true })],
