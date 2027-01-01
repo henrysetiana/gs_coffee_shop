@@ -13,6 +13,7 @@ The look is a hand-drawn picture book: gouache dabs, coloured-pencil lines, wate
 - `src/style.js` – `sketchMaterial` (paint, shade, pencil strokes) and `inkPass` (dabs, lines, sky, paper).
 - `src/chibi.js` – the people. Three lists mix freely: `OUTFITS` (each with a female and a male cut), `HAIR` and `EXTRAS`. `CAST` combines them into the people in the library; add a line there for a new person.
 - `src/face.js` – painted eyes and mouths, the list of `MOODS`, and how people react to you. Keys 1–9 in Play mode set your own expression.
+- Chairs and benches: place a person on one in Build and they sit down; in Play, press E next to one. Sizes that fit the characters are in `FIT`, and places to sit in `SEATS`, both in `src/assets.js`.
 - `/cast.html` on the dev server – everyone up close with every expression, and a mixer to try any outfit, hair, colours and extra together.
 - `src/plants.js` – trees, grass and flowers.
 

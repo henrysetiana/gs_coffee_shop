@@ -1,6 +1,7 @@
 // Objects placed on the map: loading, saving and collision. One entry: { a: asset id, x, y, z, r: degrees, s: scale }.
 import * as THREE from 'three';
-import { instance, library, load, save } from './assets.js';
+import { instance, library, load, save, setPose } from './assets.js';
+import { SIT } from './chibi.js';
 import { inFocus } from './focus.js';
 
 const round = v => Math.round(v * 1000) / 1000;
@@ -19,14 +20,26 @@ export async function createWorld(scene) {
     place(it) { if (!it.obj) return; it.obj.position.set(it.x, it.y, it.z); it.obj.rotation.set(0, it.r * Math.PI / 180, 0, 'YXZ'); it.obj.scale.setScalar(it.s); },
     async attach(it) {
       const job = it.job = {};
-      try { const n = await instance(it.a); if (it.job !== job || it.gone) return; it.obj?.removeFromParent(); Object.assign(it, { obj: n.obj, foot: n.foot, walls: n.walls, floors: n.floors, rooms: n.rooms, reach: n.reach, box: n.box, drive: n.drive, wheels: n.wheels, steers: n.steers, mixers: n.mixers, moods: n.moods }); it.obj.userData.item = it; world.place(it); root.add(it.obj); }
+      try { const n = await instance(it.a); if (it.job !== job || it.gone) return; it.obj?.removeFromParent(); Object.assign(it, { obj: n.obj, foot: n.foot, walls: n.walls, floors: n.floors, rooms: n.rooms, seats: n.seats, seated: null, reach: n.reach, box: n.box, drive: n.drive, wheels: n.wheels, steers: n.steers, mixers: n.mixers, moods: n.moods }); it.obj.userData.item = it; world.place(it); root.add(it.obj); }
       catch (e) { console.warn(`Could not show "${it.a}":`, e.message); }
     },
     async add(d) { const it = { a: d.a, x: d.x, y: d.y || 0, z: d.z, r: d.r || 0, s: d.s || 1 }; items.push(it); await world.attach(it); return it; },
     remove(it) { it.gone = true; it.obj?.removeFromParent(); const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); },
-    refresh: id => Promise.all(items.filter(i => i.a === id).map(world.attach)),
+    refresh: id => Promise.all(items.filter(i => i.a === id).map(world.attach)).then(world.settle),
+    /** Every chair on the map: where it is, how high, and which way it faces. */
+    seats() { const out = []; for (const it of items) if (it.obj && it.seats?.length) { const o = it.obj, s = o.scale.x, c = Math.cos(o.rotation.y), n = Math.sin(o.rotation.y); for (const [x, y, z, a] of it.seats) out.push({ x: o.position.x + (x * c + z * n) * s, z: o.position.z + (z * c - x * n) * s, y: o.position.y, top: y * s, h: o.rotation.y + a, by: items.find(p => p.seated?.it === it && p.seated.x === x && p.seated.z === z), it, k: [x, z] }); } return out; },
+    /** How far to move a person of this size up so that they rest on a seat. */
+    lift: (top, size) => top + (SIT.above - SIT.hip) * size,
+    /** People standing at a chair sit down on it; people moved away from one stand up. */
+    settle() {
+      const chairs = world.seats(), used = new Set();
+      for (const it of items) { if (!it.obj || !it.moods?.length) continue; const body = it.obj.children[0];
+        const c = chairs.filter(c => !used.has(c) && Math.abs(it.y - c.y) < .7 && Math.hypot(c.x - it.x, c.z - it.z) < .34).sort((a, b) => Math.hypot(a.x - it.x, a.z - it.z) - Math.hypot(b.x - it.x, b.z - it.z))[0];
+        if (c) { used.add(c); if (!it.seated) setPose(it.mixers, 'Sit'); it.seated = { it: c.it, x: c.k[0], z: c.k[1] }; Object.assign(it, { x: c.x, y: c.y, z: c.z, r: (c.h * 180 / Math.PI % 360 + 360) % 360 }); world.place(it); body.position.y = world.lift(c.top, body.scale.x * it.s) / it.s; }
+        else if (it.seated) { it.seated = null; setPose(it.mixers, 'Idle'); body.position.y = 0; } }
+    },
     data: () => [...away, ...items.map(({ a, x, y, z, r, s }) => ({ a, x: round(x), y: round(y), z: round(z), r: round(r), s: round(s) }))],
-    async restore(list) { [...items].forEach(world.remove); away = list.filter(d => !near(d)); await Promise.all(list.filter(near).map(world.add)); },
+    async restore(list) { [...items].forEach(world.remove); away = list.filter(d => !near(d)); await Promise.all(list.filter(near).map(world.add)); world.settle(); },
     save() { clearTimeout(timer); status('Saving…'); timer = setTimeout(async () => { try { await save('scene', world.data()); status('Saved'); } catch (e) { status('Not saved: ' + e.message); } }, 400); },
     /** Is there something solid within r metres of this point? */
     solid: (x, z, r = 0, skip) => items.find(it => it !== skip && it.obj?.position.y < 1.5 && within(it, 'walls', x, z, r)?.length),

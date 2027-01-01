@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { sketchMaterial } from './style.js';
-import { CAST, fitClip, person } from './chibi.js';
+import { CAST, fitClip, person, sitClip } from './chibi.js';
 import { createMood } from './face.js';
 import { leafMaterial, shadeTree } from './plants.js';
 
@@ -25,17 +25,26 @@ export function repaint(colors, group, to) { const a = rgb(group[0]), b = rgb(to
 
 // The people are about 1.35 m tall with short legs, so things made for real adults are made smaller to suit them.
 const FIT = Object.entries({
-  .7: 'bar-stool bistro-chair cafe-counter cafe-table-set espresso-machine coffee-grinder shop-coffee-roaster takeaway-coffee-cup campus-bench granite-plaza-bench metal-trash-can roll-out-wheelie-bin',
+  .7: 'cafe-counter espresso-machine coffee-grinder shop-coffee-roaster metal-trash-can roll-out-wheelie-bin',
   .77: 'cafe-parasol chalkboard-menu-board manila-fish-ball-cart mumbai-vada-pav-cart kyoto-drinks-vending-machine site-traffic-cone fire-hydrant flower-planter concrete-sphere-bollard bus-stop-shelter cafe-wall-sconce',
-  .8: 'city-bicycle delivery-moped touring-motorcycle',
-}).flatMap(([k, names]) => names.split(' ').map(n => [n, +k]));
-/** How much a library model is made smaller (1 = as it came). */
-export const fit = id => FIT.find(([n]) => id?.startsWith(n))?.[1] || 1;
+  .8: 'city-bicycle delivery-moped touring-motorcycle cairo-tuk-tuk compact-hatchback family-crossover-suv food-truck kei-van pickup-truck',
+  '.95 .76': 'bar-stool bistro-chair cafe-table-set takeaway-coffee-cup campus-bench granite-plaza-bench', // wide and low: short legs, big heads
+}).flatMap(([k, names]) => names.split(' ').map(n => [n, k.split(' ').map(Number)]));
+/** How much a library model is made smaller, as [x, y, z] (1 = as it came). */
+export const fit = id => { const [w, h = w] = FIT.find(([n]) => id?.startsWith(n))?.[1] || [1]; return [w, h, w]; };
+// Places to sit, in the model's own space: [x, height of the seat, z, direction to face in radians].
+const SEATS = { 'cafe-table-set': [[.59, .45, 0, -Math.PI / 2], [-.59, .45, 0, Math.PI / 2], [0, .45, .59, Math.PI]], 'bistro-chair': [[0, .45, .06, 0]], 'bar-stool': [[0, .6, 0, 0]], 'campus-bench': [[-.62, .45, .04, 0], [.66, .45, .04, 0]], 'granite-plaza-bench': [[-.75, .45, .04, 0], [0, .45, .04, 0], [.75, .45, .04, 0]] };
+function seatsIn(root) {
+  const out = [], p = new THREE.Vector3(), d = new THREE.Vector3();
+  root.traverse(o => { const id = o.userData.model, k = id && Object.keys(SEATS).find(n => id.startsWith(n)); if (!k) return; const f = fit(id);
+    for (const [x, y, z, a] of SEATS[k]) { p.set(x * f[0], y * f[1], z * f[2]).applyMatrix4(o.matrixWorld); d.set(Math.sin(a), 0, Math.cos(a)).transformDirection(o.matrixWorld); out.push([p.x, p.y, p.z, Math.atan2(d.x, d.z)]); } });
+  return out;
+}
 
 export const library = new Map();
 export async function loadLibrary() {
   const [base, mine] = await Promise.all([json('/assets/library.json', []), load('assets', '/data/my-assets.json')]);
-  for (const a of base) library.set(a.id, { ...a, size: a.size?.map(v => +(v * fit(a.id)).toFixed(2)), seat: a.seat?.map(v => v * fit(a.id)) }); for (const [id, d] of Object.entries(CAST)) library.set(id, { cat: 'People', size: [.8, 1.4, .4], rig: true, ...library.get(id), id, title: d.title }); for (const a of mine) library.set(a.id, { ...a, mine: true });
+  for (const a of base) library.set(a.id, { ...a, size: a.size?.map((v, i) => +(v * fit(a.id)[i]).toFixed(2)), seat: a.seat?.map((v, i) => v * fit(a.id)[i]) }); for (const [id, d] of Object.entries(CAST)) library.set(id, { cat: 'People', size: [.8, 1.4, .4], rig: true, ...library.get(id), id, title: d.title }); for (const a of mine) library.set(a.id, { ...a, mine: true });
 }
 /** Someone with any mix of outfit, hair and extras; each call replaces the last. */
 export async function tryLook(look) { CAST.trial = look; library.set('trial', { id: 'trial', title: 'Trial', cat: 'People', rig: true }); files.delete('trial'); cache.delete('trial'); const n = await instance('trial'); library.delete('trial'); return n; }
@@ -60,12 +69,12 @@ function bake(mesh, m) {
 // Library models that this project draws itself.
 const DRAWN = { 'broad-canopy-shade-tree-e7c4a2': () => { const g = new THREE.Group(), m = new THREE.Mesh(shadeTree(), leafMaterial); m.castShadow = m.receiveShadow = true; g.add(m); return g; } };
 let moves; // one set of movements serves all drawn people
-const movement = () => moves ||= loader.loadAsync('/assets/polyfork/student-in-a-hoodie-7c8223.glb').then(g => g.animations.map(c => fitClip(c, g.scene.getObjectByName('Hips').position.y)));
+const movement = () => moves ||= Promise.all([loader.loadAsync('/assets/polyfork/student-in-a-hoodie-7c8223.glb'), json('/assets/clips/driving.json')]).then(([g, drive]) => { const all = g.animations.map(c => fitClip(c, g.scene.getObjectByName('Hips').position.y)); return [...all, sitClip(all.find(c => c.name === 'Idle'), drive)]; });
 function model(id) {
   if (!files.has(id)) { const p = (async () => {
     if (CAST[id]) { clips.set(id, await movement()); const o = person(id); o.userData = { model: id }; return o; }
     if (DRAWN[id]) return DRAWN[id]();
-    const def = library.get(id), gltf = await loader.loadAsync(`/assets/polyfork/${id}.glb`), root = new THREE.Group(); root.add(gltf.scene); gltf.scene.scale.multiplyScalar(fit(id)); root.updateMatrixWorld(true);
+    const def = library.get(id), gltf = await loader.loadAsync(`/assets/polyfork/${id}.glb`), root = new THREE.Group(); root.add(gltf.scene); gltf.scene.scale.multiply(new THREE.Vector3(...fit(id))); root.updateMatrixWorld(true);
     let out = root;
     if (def.rig || def.drive) root.traverse(o => { if (o.isMesh) { const [see, both] = kind(o.material); o.material = MAT[see][both]; o.castShadow = !see; o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; } });
     else { // still objects become a few meshes
@@ -142,7 +151,7 @@ export function template(id) {
     if (def.parts) each.forEach((o, i) => { const p = def.parts[i], b = new THREE.Box3().setFromObject(o), r = [b.min.x, b.max.x, b.min.z, b.max.z, b.min.y, b.max.y]; if (p.k === 'box' && !p.r[0] && !p.r[2] && !(p.r[1] % 90) && b.max.y <= .3 && b.max.x - b.min.x > .3 && b.max.z - b.min.z > .3) floors.push(r); else if (SHAPES[p.k] && !p.glass && b.max.y > 2 && b.max.x - b.min.x + b.max.z - b.min.z > 2) rooms.push(r); });
     if (def.parts) { joinShapes(root, def.parts); root.updateMatrixWorld(true); }
     const foot = walls.length ? [0, 1, 2, 3].map(i => Math[i % 2 ? 'max' : 'min'](...walls.map(w => w[i]))) : null;
-    return { root, box, foot, walls, floors, rooms, reach: Math.hypot(Math.max(-box.min.x, box.max.x), Math.max(-box.min.z, box.max.z)), drive: src && wheels.length > 1 ? { kind: src.drive, seat: src.seat, top: src.top, base: Math.max(.8, Math.max(...zs) - Math.min(...zs)), radius: Math.max(.15, wheels[0].y) } : null };
+    return { root, box, foot, walls, floors, rooms, seats: seatsIn(root), reach: Math.hypot(Math.max(-box.min.x, box.max.x), Math.max(-box.min.z, box.max.z)), drive: src && wheels.length > 1 ? { kind: src.drive, seat: src.seat, top: src.top, base: Math.max(.8, Math.max(...zs) - Math.min(...zs)), radius: Math.max(.15, wheels[0].y) } : null };
   })(); cache.set(id, p); p.catch(() => cache.delete(id)); }
   return cache.get(id);
 }
@@ -152,6 +161,9 @@ export async function instance(id) {
   obj.traverse(o => { if (isWheel(o)) wheels.push(o); else if (isSteer(o)) steers.push({ o, q: o.quaternion.clone() }); const c = o.userData.model && clips.get(o.userData.model); if (CAST[o.userData.model]) { const m = createMood(o, CAST[o.userData.model]); m.update(0); moods.push({ m, o }); } if (c) { const m = new THREE.AnimationMixer(o); m.clipAction(THREE.AnimationClip.findByName(c, 'Idle') || c[0]).play(); m.update(Math.random() * 2); mixers.push(m); } });
   return { ...t, obj, wheels, steers, mixers, moods };
 }
+
+/** Switch a placed person between 'Idle' and 'Sit'. */
+export function setPose(mixers, name) { for (const m of mixers) { const c = THREE.AnimationClip.findByName(clipsOf(m.getRoot().userData.model), name); if (!c) continue; m.stopAllAction(); m.clipAction(c).play(); m.update(Math.random() * 2); } }
 
 // ---------- thumbnails ----------
 let studio; const shots = new Map(); let line = Promise.resolve();

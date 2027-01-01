@@ -48,7 +48,7 @@ export function createBuilder({ scene, camera, orbit, dom, world, me, clearTrees
   // ---------- undo ----------
   const snap = () => JSON.stringify(world.data()), marks = () => { undoB.disabled = !past.length; redoB.disabled = !future.length; };
   /** Call after a change; `before` is the scene as it was. */
-  function commit() { const n = snap(); if (n !== before) { past.push(before); if (past.length > 60) past.shift(); future = []; before = n; world.save(); clearTrees(); } marks(); }
+  function commit() { world.settle(); const n = snap(); if (n !== before) { past.push(before); if (past.length > 60) past.shift(); future = []; before = n; world.save(); clearTrees(); } marks(); }
   async function step(from, to) { if (busy || !from.length) return; busy = true; select(null); to.push(snap()); before = from.pop(); await world.restore(JSON.parse(before)); world.save(); clearTrees(); busy = false; marks(); }
 
   // ---------- gizmo and selection ----------

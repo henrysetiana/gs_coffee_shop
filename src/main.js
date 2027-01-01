@@ -85,7 +85,7 @@ function setWalk(on, x = orbit.target.x, z = orbit.target.z) {
 const say = (id, t) => { const el = $(id); if (el.textContent !== t) el.textContent = t; };
 function hud() {
   const it = me.on, name = i => library.get(i.a)?.title || 'vehicle';
-  say('speed', it ? `${Math.round(Math.abs(me.v) * 3.6)} km/h` : ''); say('prompt', it ? Math.abs(me.v) < 4 ? `E – get off the ${name(it)}` : '' : me.near ? `E – ride the ${name(me.near)}` : '');
+  say('speed', it ? `${Math.round(Math.abs(me.v) * 3.6)} km/h` : ''); say('prompt', it ? Math.abs(me.v) < 4 ? `E – get off the ${name(it)}` : '' : me.seat ? 'E – stand up' : me.chair ? 'E – sit down' : me.near ? `E – ride the ${name(me.near)}` : '');
   say('help', it ? 'W S to drive · A D to steer · Space to brake · drag to look · V first person' : 'W A S D to walk · Shift to run · Space to jump · 1–9 expressions · drag to look · V first person');
 }
 const build = createBuilder({ clearTrees, scene, camera, orbit, dom: renderer.domElement, world, me, blocked, onOpen: () => { if (walking) { setWalk(false); look(me.x, me.z, 38); } }, onClose: () => { $('help').textContent = MAP_HELP; } });

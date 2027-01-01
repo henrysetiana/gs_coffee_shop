@@ -13,7 +13,7 @@ async function ridingClip(name) {
 
 export async function createPlayer({ scene, camera, world, solid, heightAt, keep, keys, cars }) {
   const ride = { car: await ridingClip('driving'), bike: await ridingClip('ride') }, UP = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), q = new THREE.Quaternion();
-  const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 4, eye: false, on: null, person: null, near: null };
+  const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 4, eye: false, on: null, person: null, near: null, seat: null, chair: null };
   const eyes = new THREE.Vector3(), root = new THREE.Group(); root.visible = false; scene.add(root);
   let body, hips, mood, still = 0, mixer, acts = {}, now, idle = 0;
 
@@ -48,6 +48,9 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     for (const it of world.items) if (it.drive && it.obj) { const p = it.obj.position, D = Math.hypot(p.x - me.x, p.z - me.z) - (it.box.max.z - it.box.min.z) * it.obj.scale.x / 2; if (D < 1.9 && D < d) { d = D; best = it; } }
     return best;
   }
+  function closestSeat() { let best = null, d = 1.4; for (const c of world.seats()) { const D = Math.hypot(c.x - me.x, c.z - me.z); if (!c.by && Math.abs(c.y - me.y) < .6 && D < d) { d = D; best = c; } } return best; }
+  me.sit = c => { me.seat = { ...c, back: [me.x, me.z] }; me.x = c.x; me.z = c.z; me.y = me.floor = c.y; me.h = c.h; me.v = me.vy = 0; };
+  me.stand = () => { if (!me.seat) return; [me.x, me.z] = me.seat.back; me.y = me.floor = world.floorAt(me.x, me.z, me.seat.y + .3); me.seat = null; play('Idle'); };
   function seat() {
     const it = me.on, d = it.drive, b = it.box, w = b.max.x - b.min.x, at = d.seat || (d.kind === 'bike' ? [0, b.max.y * .62, -.25] : [w * .2, b.max.y * .33, b.max.z * .1]);
     it.obj.add(root); root.rotation.set(0, 0, 0); root.position.set(0, 0, 0); root.scale.setScalar(1 / it.obj.scale.x);
@@ -59,15 +62,17 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     const it = me.on; if (!it) return; me.on = null; it.obj.rotation.set(0, me.h, 0, 'YXZ'); it.steers?.forEach(s => s.o.quaternion.copy(s.q));
     const w = (it.box.max.x - it.box.min.x) * it.obj.scale.x / 2; [me.x, me.z] = spot(me.x, me.z, w + .45, me.h); me.v = 0; root.scale.setScalar(1); scene.add(root); Object.values(acts).forEach(a => a.stop()); now = null; play('Idle');
   };
-  me.use = () => { if (me.on) { if (Math.abs(me.v) < 4) me.leave(); } else if (me.near) me.enter(me.near); };
-  me.jump = () => { if (!me.on && me.y <= me.floor + .01) me.vy = 4.6; };
-  me.show = (on, x, z, face) => { if (!on) { if (me.on) me.leave(); root.visible = false; return; } root.visible = true; [me.x, me.z] = free(x, z) ? [x, z] : spot(x, z, .7, 0); me.vy = 0; me.y = me.floor = world.floorAt(me.x, me.z, .3); me.h = face; me.yaw = face + Math.PI; };
+  me.use = () => { if (me.on) { if (Math.abs(me.v) < 4) me.leave(); } else if (me.seat) me.stand(); else if (me.chair) me.sit(me.chair); else if (me.near) me.enter(me.near); };
+  me.jump = () => { if (me.seat) me.stand(); else if (!me.on && me.y <= me.floor + .01) me.vy = 4.6; };
+  me.show = (on, x, z, face) => { if (!on) { if (me.on) me.leave(); me.seat = null; root.visible = false; return; } me.seat = null; root.visible = true; [me.x, me.z] = free(x, z) ? [x, z] : spot(x, z, .7, 0); me.vy = 0; me.y = me.floor = world.floorAt(me.x, me.z, .3); me.h = face; me.yaw = face + Math.PI; };
   me.look = (dx, dy) => { me.yaw -= dx * .005; me.pitch = Math.max(-1.25, Math.min(.5, me.pitch - dy * .004)); idle = 0; };
   me.zoom = d => { me.dist = Math.max(2, Math.min(22, me.dist * (1 + d * .001))); };
 
   // ---------- movement ----------
   const down = (...k) => k.some(c => keys[c]) ? 1 : 0;
   function walk(dt, f, s) {
+    if (me.seat && (f || s)) me.stand();
+    if (me.seat) { play('Sit'); root.position.set(me.x, me.y + world.lift(me.seat.top, body.children[0].scale.x), me.z); root.rotation.set(0, me.h, 0); return; }
     const run = down('ShiftLeft', 'ShiftRight'), go = f || s, want = go ? run ? 5.4 : 1.9 : 0; me.v += (want - me.v) * Math.min(1, dt * 9);
     if (go) me.h = turnTo(me.h, Math.atan2(-Math.sin(me.yaw) * f + Math.cos(me.yaw) * s, -Math.cos(me.yaw) * f - Math.sin(me.yaw) * s), dt * 11);
     const dx = Math.sin(me.h) * me.v * dt, dz = Math.cos(me.h) * me.v * dt, stuck = !free(me.x, me.z);
@@ -75,7 +80,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     if (ok(me.x + dx, me.z)) me.x += dx; if (ok(me.x, me.z + dz)) me.z += dz; [me.x, me.z] = keep(me.x, me.z);
     me.floor = world.floorAt(me.x, me.z, me.y); me.vy -= 13 * dt; const y = me.y + me.vy * dt; if (y <= me.floor) { me.vy = 0; me.y = me.y < me.floor ? Math.min(me.floor, me.y + 1.6 * dt) : me.floor; } else me.y = y; // steps are climbed smoothly
     if (me.v > 3.6) play('Run', me.v / 4.4); else if (me.v > .25) play('Walk', me.v / 1.1); else play('Idle');
-    root.position.set(me.x, me.y, me.z); root.rotation.set(0, me.h, 0); me.near = closest();
+    root.position.set(me.x, me.y, me.z); root.rotation.set(0, me.h, 0); me.near = closest(); me.chair = closestSeat();
   }
   function drive(dt, f, s) {
     const it = me.on, d = it.drive, t = { ...TUNE[d.kind], ...(d.top ? { top: d.top } : {}) }, hand = down('Space');
@@ -105,7 +110,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     const f = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), s = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft');
     me.on ? drive(dt, f, s) : walk(dt, f, s); mixer.update(dt); feelings(dt, f || s);
     // Camera on an arm behind the player, pulled in when a wall is in the way.
-    const top = me.y + (me.on ? me.on.drive.kind === 'bike' ? 1.3 : 1.5 : 1.12), cp = Math.cos(me.pitch), dir = v3.set(-Math.sin(me.yaw) * cp, Math.sin(me.pitch), -Math.cos(me.yaw) * cp); body.visible = !me.eye;
+    const top = me.y + (me.on ? me.on.drive.kind === 'bike' ? 1.3 : 1.5 : me.seat ? .95 : 1.12), cp = Math.cos(me.pitch), dir = v3.set(-Math.sin(me.yaw) * cp, Math.sin(me.pitch), -Math.cos(me.yaw) * cp); body.visible = !me.eye;
     if (me.eye) { root.updateWorldMatrix(true, false); body.getObjectByName('Head').getWorldPosition(eyes); camera.position.copy(eyes).addScaledVector(dir, .12); camera.position.y += .1; }
     else { let far = me.dist; for (let d = .5; d <= me.dist; d += .35) { const x = me.x - dir.x * d, z = me.z - dir.z * d, y = top - dir.y * d; if (y < heightAt(x, z) || world.hides(x, y, z)) { far = Math.max(.6, d - .5); break; } } camera.position.set(me.x - dir.x * far, Math.max(me.y + .3, top - dir.y * far), me.z - dir.z * far); }
     camera.rotation.set(me.pitch, me.yaw, 0, 'YXZ');

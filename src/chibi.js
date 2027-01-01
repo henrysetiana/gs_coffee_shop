@@ -26,6 +26,18 @@ export function fitClip(clip, hipsY) {
   return new THREE.AnimationClip(clip.name, clip.duration, tracks);
 }
 
+/** Height of the hip joint when standing, and how far it stays above a seat. */
+export const SIT = { hip: .565, above: .055 };
+/** Sitting upright on a chair: the breathing of the idle movement, with bent legs and the hands in front. */
+export function sitClip(idle, drive) {
+  const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), fixed = { Hips: new THREE.Quaternion() }, Q = (x, y = 0) => new THREE.Quaternion().setFromAxisAngle(Y, y * RAD).multiply(new THREE.Quaternion().setFromAxisAngle(X, x * RAD));
+  for (const [S, s] of [['Left', 1], ['Right', -1]]) { fixed[S + 'UpLeg'] = Q(-84, 5 * s); fixed[S + 'Leg'] = Q(80); fixed[S + 'Foot'] = Q(4); for (const b of ['Arm', 'ForeArm', 'Hand']) fixed[S + b] = new THREE.Quaternion().fromArray(drive.tracks[S + b]); }
+  const tracks = idle.tracks.filter(t => t.name.endsWith('.quaternion') && !fixed[t.name.split('.')[0]]);
+  for (const [b, q] of Object.entries(fixed)) tracks.push(new THREE.QuaternionKeyframeTrack(b + '.quaternion', [0, idle.duration], [...q.toArray(), ...q.toArray()]));
+  tracks.push(new THREE.VectorKeyframeTrack('Hips.position', [0, idle.duration], [...BONES.Hips.slice(1), ...BONES.Hips.slice(1)]));
+  return new THREE.AnimationClip('Sit', idle.duration, tracks);
+}
+
 // ---------- modelling helpers ----------
 const col = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }, mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { const t = cl((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const RAD = Math.PI / 180, CY = 1.12; // centre of the head

@@ -14,7 +14,7 @@ export function traffic(map, scene, count = 420) {
   const cols = ['#f4f0e4', '#f4f0e4', '#c9ccc8', '#474747', '#b8412f', '#e3a93d', '#3f7480', '#8a9a5b'].map(c => new THREE.Color(c)), pickWay = () => ways[Math.floor(Math.random() * ways.length)];
   const cars = Array.from({ length: count }, (_, i) => { mesh.setColorAt(i, cols[i % cols.length]); return { w: pickWay(), i: 1, s: 0, v: .8 + Math.random() * .4, a: 0, side: Math.random() }; });
   scene.add(mesh);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), one = new THREE.Vector3(.8, .8, .8); // cars are sized to the people
   /** `you` is the player on the street: cars brake for them. */
   const step = (dt, you) => {
     cars.forEach((c, n) => {
