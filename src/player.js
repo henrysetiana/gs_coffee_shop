@@ -13,7 +13,7 @@ async function ridingClip(name) {
 
 export async function createPlayer({ scene, camera, world, solid, heightAt, keep, keys, cars, clock, crowd = [] }) {
   const ride = { car: await ridingClip('driving'), bike: await ridingClip('ride') }, UP = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), q = new THREE.Quaternion();
-  const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 4, eye: false, on: null, person: null, near: null, seat: null, chair: null };
+  const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 4, eye: false, on: null, person: null, near: null, seat: null, chair: null, work: null };
   const eyes = new THREE.Vector3(), root = me.root = new THREE.Group(); root.visible = false; scene.add(root);
   let body, hips, mood, still = 0, mixer, acts = {}, now, idle = 0;
 
@@ -63,7 +63,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     const w = (it.box.max.x - it.box.min.x) * it.obj.scale.x / 2; [me.x, me.z] = spot(me.x, me.z, w + .45, me.h); me.v = 0; root.scale.setScalar(1); scene.add(root); Object.values(acts).forEach(a => a.stop()); now = null; play('Idle');
   };
   me.use = () => { if (me.on) { if (Math.abs(me.v) < 4) me.leave(); } else if (me.seat) me.stand(); else if (me.chair) me.sit(me.chair); else if (me.near) me.enter(me.near); };
-  me.jump = () => { if (me.seat) me.stand(); else if (!me.on && me.y <= me.floor + .01) me.vy = 4.6; };
+  me.jump = () => { if (me.work) return; if (me.seat) me.stand(); else if (!me.on && me.y <= me.floor + .01) me.vy = 4.6; };
   me.show = (on, x, z, face) => { me.shown = on; if (!on) { if (me.on) me.leave(); me.seat = null; clock.cancel('sit'); root.visible = false; return; } me.seat = null; clock.cancel('sit'); root.visible = true; [me.x, me.z] = free(x, z) ? [x, z] : spot(x, z, .7, 0); me.vy = 0; me.y = me.floor = world.floorAt(me.x, me.z, .3); me.h = face; me.yaw = face + Math.PI; };
   me.look = (dx, dy) => { me.yaw -= dx * .005; me.pitch = Math.max(-1.25, Math.min(.5, me.pitch - dy * .004)); idle = 0; };
   me.zoom = d => { me.dist = Math.max(2, Math.min(22, me.dist * (1 + d * .001))); };
@@ -71,6 +71,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
   // ---------- movement ----------
   const down = (...k) => k.some(c => keys[c]) ? 1 : 0;
   function walk(dt, f, s) {
+    if (me.work) { me.x = me.work.x; me.z = me.work.z; me.h = me.work.h; me.v = me.vy = 0; me.y = me.floor = world.floorAt(me.x, me.z, .3); me.near = me.chair = null; play('Idle'); root.position.set(me.x, me.y, me.z); root.rotation.set(0, me.h, 0); return; } // behind a counter
     if (me.seat && (f || s)) me.stand();
     if (me.seat) { play('Sit'); root.position.set(me.x, me.y + world.lift(me.seat.top, body.children[0].scale.x), me.z); root.rotation.set(0, me.h, 0); return; }
     const run = down('ShiftLeft', 'ShiftRight'), go = f || s, want = go ? run ? 5.4 : 1.9 : 0; me.v += (want - me.v) * Math.min(1, dt * 9);

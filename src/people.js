@@ -74,15 +74,17 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     indoKopi: { spots: [[14.9, -2.5], [15.5, -2.1]], face: way(-1, 0), serve: [5, 8] }, alfaKopi: { spots: [[-.9, -8.15], [-.6, -7.4]], face: way(0, -1), serve: [5, 8] },
   }; for (const k in QUEUE) lines[k] ||= [];
   function* queue(p, k) {
-    const q = QUEUE[k], l = lines[k], off = () => { const i = l.indexOf(p); if (i >= 0) l.splice(i, 1); }; l.push(p); p.undo.push(off); let old = -1, cross = 0;
-    for (;;) { const i = l.indexOf(p); if (i < 0) break; if (i !== old) { old = i; yield walk(p, ...q.spots[Math.min(i, q.spots.length - 1)]); yield face(p, q.face); } if (l.indexOf(p) === 0) { feel(p, one(['talking', 'smile', 'talking']), 3); yield wait(p, rnd(...q.serve)); break; } yield wait(p, .5); if ((cross += .5) > 22) { cross = 0; feel(p, one(['annoyed', 'sleepy', 'worried']), 4); } }
+    const q = QUEUE[k], l = lines[k], off = () => { const i = l.indexOf(p); if (i >= 0) l.splice(i, 1); }; p.coming = k; p.undo.push(() => p.coming = null); yield walk(p, ...q.spots[Math.min(l.length, q.spots.length - 1)]); p.coming = null; l.push(p); p.undo.push(off); // a place in the line only counts once you are there
+    let old = -1, cross = 0, age = 0; p.fate = 'served';
+    for (;;) { const i = l.indexOf(p); if (i < 0) break; if (i !== old) { old = i; yield walk(p, ...q.spots[Math.min(i, q.spots.length - 1)]); yield face(p, q.face); } if (k === 'kopi' && people.cafe?.on) { if (l.indexOf(p) === 0) { p.undo.push(() => people.cafe.drop(p)); yield people.cafe.serve(p); break; } if (people.cafe.tooLong(age)) { people.cafe.gone(p); break; } } if (l.indexOf(p) === 0) { feel(p, one(['talking', 'smile', 'talking']), 3); yield wait(p, rnd(...q.serve)); break; } yield wait(p, .5); age += .5; if ((cross += .5) > 22) { cross = 0; feel(p, one(['annoyed', 'sleepy', 'worried']), 4); } }
     off();
   }
+  const waiting = k => lines[k].length + all.filter(p => p.coming === k).length; // in line or on the way to it
   /** Look around between the shelves. */
   const SHELF = { indo: [[15.85, -5.2], [17.65, -5.6], [19.45, -6.4], [15.85, -6.8], [17.2, -7.9]], alfa: [[-1.05, -3.6], [-1.05, -5.6], [1.3, -5.4], [1, -8.2]] };
   function* browse(p, k) { for (let n = 1 + Math.floor(Math.random() * 3); n > 0; n--) { const [s, d] = one(SHELF[k]); yield walk(p, s + rnd(-.3, .3), d + rnd(-.3, .3)); yield face(p, way(one([-1, 1]), 0)); yield wait(p, rnd(3, 7), one(['thinking', 'focused', 'neutral'])); } }
   const VISITS = {
-    *kopi(p) { yield* queue(p, 'kopi'); give(p, 'LeftHand', newCup()); feel(p, 'happy', 4); const c = Math.random() < .75 && chair('kopi'); if (c) yield* rest(p, c, rnd(35, 100)); },
+    *kopi(p) { yield* queue(p, 'kopi'); if (p.fate === 'left') return; give(p, 'LeftHand', newCup()); feel(p, 'happy', 4); const c = Math.random() < .75 && chair('kopi'); if (c) yield* rest(p, c, rnd(35, 100)); },
     *indo(p) { const cafe = Math.random() < .35; if (cafe) { yield* queue(p, 'indoKopi'); give(p, 'LeftHand', newCup()); const c = Math.random() < .7 && chair('indo'); if (c) yield* rest(p, c, rnd(25, 70)); } else { yield* browse(p, 'indo'); yield* queue(p, 'indo'); give(p, 'LeftHand', newBag('#f3f0ea')); } },
     *alfa(p) { const cafe = Math.random() < .35; if (cafe) { yield* queue(p, 'alfaKopi'); give(p, 'LeftHand', newCup()); } else { yield* browse(p, 'alfa'); yield* queue(p, 'alfa'); give(p, 'LeftHand', newBag('#f4d9d2')); } },
     *bakmi(p) { const c = chair('bakmi'); yield* queue(p, 'bakmi'); if (c) { yield* rest(p, c, rnd(40, 80)); feel(p, 'happy', 4); } else give(p, 'LeftHand', newBag('#f3f0ea')); },
@@ -92,13 +94,13 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     *pass() {},
   };
   function pick(w, h) {
-    const rain = weather.mix.rain > .4, odds = { pass: rain ? 1.5 : 4, kopi: isOpen('kopi', h) ? 3.2 : 0, indo: 2.2, alfa: 1.8, bakmi: isOpen('bakmi', h) ? w === 'office' ? 3 : 1 : 0, laundry: isOpen('laundry', h) ? .5 : 0, fotokopi: isOpen('fotokopi', h) ? /sm|off/.test(w) ? 1 : .2 : 0, klinik: isOpen('klinik', h) ? .3 : 0, cart: h > 9 && h < 20 && !rain ? .9 : 0, bench: rain ? 0 : .6 };
-    for (const k of ['kopi', 'indo', 'alfa', 'bakmi']) if (lines[k].length > 3) odds[k] = 0; if (w === 'sport') { odds.pass = 9; }
+    const rain = weather.mix.rain > .4, odds = { pass: rain ? 1.5 : 4, kopi: isOpen('kopi', h) ? people.cafe?.on ? 8 : 3.2 : 0, indo: 2.2, alfa: 1.8, bakmi: isOpen('bakmi', h) ? w === 'office' ? 3 : 1 : 0, laundry: isOpen('laundry', h) ? .5 : 0, fotokopi: isOpen('fotokopi', h) ? /sm|off/.test(w) ? 1 : .2 : 0, klinik: isOpen('klinik', h) ? .3 : 0, cart: h > 9 && h < 20 && !rain ? .9 : 0, bench: rain ? 0 : .6 };
+    for (const k of ['kopi', 'indo', 'alfa', 'bakmi']) if (waiting(k) > 3) odds[k] = 0; if (w === 'sport') { odds.pass = 9; }
     let r = Math.random() * Object.values(odds).reduce((a, b) => a + b); for (const k in odds) if ((r -= odds[k]) <= 0) return k; return 'pass';
   }
   /** From one side of the plaza, past a shop or not, and away again. */
-  function* outing(p, inside) {
-    const from = one(ways), h = clock.hour; let to = one(ways.filter(w => w !== from)); const visit = pick(p.wear, h); p.visit = visit;
+  function* outing(p, inside, goal) {
+    const from = one(ways), h = clock.hour; let to = one(ways.filter(w => w !== from)); const visit = goal || pick(p.wear, h); p.visit = visit;
     if (!inside) { const a = EXITS[from].at(-1); [p.x, p.z] = at(a[0], a[1] + rnd(-.5, .5)); p.y = 0; yield road(p, from, true); }
     yield* VISITS[visit](p); if (p.wear === 'sport') p.hurry = true; yield walk(p, EXITS[to][0][0], EXITS[to][0][1] + rnd(-.4, .4)); yield road(p, to);
   }
@@ -143,9 +145,9 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
 
   // ---------- population ----------
   async function load() { for (let i = 0; i < LOOKS.length; i++) { const n = await instance('walker-' + i), p = make(n); p.wear = WEAR[i]; p.obj.visible = true; pool.push(p); await new Promise(r => setTimeout(r, 30)); } }
-  function spawn(inside) {
+  function spawn(inside, goal) {
     const h = clock.hour, free = pool.filter(p => !p.live); if (!free.length) return; const w = free.map(p => Math.max(.02, KIND[p.wear]?.(h) ?? .5)); let r = Math.random() * w.reduce((a, b) => a + b), p = free[0]; for (let i = 0; i < free.length; i++) if ((r -= w[i]) <= 0) { p = free[i]; break; }
-    if (inside) { [p.x, p.z] = at(rnd(-5, 40), one([16.9, 16.9, .9])); p.y = .15; p.h = way(one([-1, 1]), 0); } p.umb = Math.random() < .7; p.v = 0; root.add(p.obj); start(p, outing(p, inside)); p.obj.position.set(p.x, p.y, p.z);
+    if (inside) { [p.x, p.z] = at(rnd(-5, 40), one([16.9, 16.9, .9])); p.y = .15; p.h = way(one([-1, 1]), 0); } p.umb = Math.random() < .7; p.v = 0; root.add(p.obj); start(p, outing(p, inside, goal)); p.obj.position.set(p.x, p.y, p.z);
   }
   const wearOf = it => CAST[it.a]?.wear, shop = it => { const [s, d] = sd(it.x, it.z); return d < 0 && Object.values(SHOPS).find(S => Math.abs(s - S.s) < S.half); }, shift = it => wearOf(it) === 'polo' && shop(it) ? [shop(it).hours[0] - .2, shop(it).hours[1] + .2] : SHIFT[wearOf(it)] || [6.8 + (it.seed ||= Math.random()), 21 + it.seed], home = h => it => { const [a, b] = shift(it); return h < a || h > b; };
   /** Scene people whose day starts or ends. `now`: without walking there (time was changed, or nobody is looking). */
@@ -161,17 +163,19 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
 
   nav.build(); load().then(() => { for (let n = Math.round(busy(clock.hour)); n > 0; n--) spawn(true); }); shifts(true);
   const people = {
-    nav, all, pool, lines, root, feel, give, spawn, start, stop, VISITS,
+    nav, all, pool, lines, waiting, root, feel, give, spawn, start, stop, VISITS,
     /** Everyone waiting to cross or on the road: cars stop for them. */
     get crossing() { const l = all.filter(p => p.kerb || onRoad(sd(p.x, p.z)[1])); if (me.shown && !me.on) { const [s, d] = sd(me.x, me.z); if (Math.abs(s - ZEBRA.s) < 1.9 && ZEBRA.roads.some(([a, b]) => d > a - .9 && d < b + .9)) l.push(me); } return l; },
     /** Building: everyone of the scene back in their place, and look at the ground again afterwards. */
     hold(on) { frozen = on; if (on) { for (const it of world.items) { if (it.walker) { it.walker.goingHome = false; stop(it.walker); } if (it.out) { it.out = false; it.obj.visible = true; } } } else { nav.build(); shifts(true); } },
     /** The clock jumped: put everyone where they would be by now. */
     jump() { [...all].forEach(p => { if (p.item) p.goingHome = home(clock.hour)(p.item); stop(p); }); shifts(true); for (let n = Math.round(busy(clock.hour)); n > 0; n--) spawn(true); },
+    /** Ask the nearest passer-by with nothing else to do to visit a shop now. */
+    invite(k) { const [x, z] = at(SHOPS[k].s, 1), c = all.filter(p => !p.item && /^(pass|cart)$/.test(p.visit) && !p.fixed && !onRoad(sd(p.x, p.z)[1]) && sd(p.x, p.z)[1] < 18).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; if (!c) return spawn(false, k); c.visit = k; start(c, (function* () { const to = one(ways); yield* VISITS[k](c); yield walk(c, ...EXITS[to][0]); yield road(c, to); })()); },
     hit: (x, z, r) => all.find(p => Math.hypot(p.x - x, p.z - z) < r + .2),
     update(dt) {
       tick++; if (frozen || !nav.ready) return; bystanders(dt);
-      if ((timer -= dt) < 0) { timer = rnd(1.2, 3); const n = all.filter(p => !p.item).length; if (n < busy(clock.hour) * (weather.mix.rain > .5 ? .7 : 1)) spawn(); } if ((outAge += dt) > 2.5) { outAge = 0; shifts(); }
+      if ((timer -= dt) < 0) { timer = rnd(1.2, 3); const n = all.filter(p => !p.item).length; if (n < (busy(clock.hour) + (people.cafe?.on ? 3 : 0)) * (weather.mix.rain > .5 ? .7 : 1)) spawn(); } if ((outAge += dt) > 2.5) { outAge = 0; shifts(); }
       for (const p of [...all]) {
         if (!p.script) continue; for (let g = 0; g < 4; g++) { if (!p.run) { const n = p.script.next(); if (n.done) { stop(p); break; } p.run = n.value; } if (p.run(dt)) p.run = null; else break; } if (!p.live) continue;
         move(p, dt); if ((tick + (p.taste * 30 | 0)) % 20 === 0) { p.roof = world.roof(p.x, p.z); if (wet(p) && !p.umb && !p.item && !p.dry && !onRoad(sd(p.x, p.z)[1]) && p.visit !== 'kopi') { p.dry = true; start(p, shelter(p)); } else if (!wet(p) && weather.mix.rain < .1) p.dry = false; }
