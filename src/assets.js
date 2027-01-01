@@ -23,10 +23,19 @@ const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 /** Move every shade of a group by the same amount as its main colour, so light and dark edges survive a repaint. */
 export function repaint(colors, group, to) { const a = rgb(group[0]), b = rgb(to); for (const c of group) colors[c] = '#' + rgb(c).map((x, i) => Math.max(0, Math.min(255, x + b[i] - a[i])).toString(16).padStart(2, '0')).join(''); }
 
+// The people are about 1.35 m tall with short legs, so things made for real adults are made smaller to suit them.
+const FIT = Object.entries({
+  .7: 'bar-stool bistro-chair cafe-counter cafe-table-set espresso-machine coffee-grinder shop-coffee-roaster takeaway-coffee-cup campus-bench granite-plaza-bench metal-trash-can roll-out-wheelie-bin',
+  .77: 'cafe-parasol chalkboard-menu-board manila-fish-ball-cart mumbai-vada-pav-cart kyoto-drinks-vending-machine site-traffic-cone fire-hydrant flower-planter concrete-sphere-bollard bus-stop-shelter cafe-wall-sconce',
+  .8: 'city-bicycle delivery-moped touring-motorcycle',
+}).flatMap(([k, names]) => names.split(' ').map(n => [n, +k]));
+/** How much a library model is made smaller (1 = as it came). */
+export const fit = id => FIT.find(([n]) => id?.startsWith(n))?.[1] || 1;
+
 export const library = new Map();
 export async function loadLibrary() {
   const [base, mine] = await Promise.all([json('/assets/library.json', []), load('assets', '/data/my-assets.json')]);
-  for (const a of base) library.set(a.id, a); for (const [id, d] of Object.entries(CAST)) library.set(id, { cat: 'People', size: [.8, 1.4, .4], rig: true, ...library.get(id), id, title: d.title }); for (const a of mine) library.set(a.id, { ...a, mine: true });
+  for (const a of base) library.set(a.id, { ...a, size: a.size?.map(v => +(v * fit(a.id)).toFixed(2)), seat: a.seat?.map(v => v * fit(a.id)) }); for (const [id, d] of Object.entries(CAST)) library.set(id, { cat: 'People', size: [.8, 1.4, .4], rig: true, ...library.get(id), id, title: d.title }); for (const a of mine) library.set(a.id, { ...a, mine: true });
 }
 /** Someone with any mix of outfit, hair and extras; each call replaces the last. */
 export async function tryLook(look) { CAST.trial = look; library.set('trial', { id: 'trial', title: 'Trial', cat: 'People', rig: true }); files.delete('trial'); cache.delete('trial'); const n = await instance('trial'); library.delete('trial'); return n; }
@@ -56,7 +65,7 @@ function model(id) {
   if (!files.has(id)) { const p = (async () => {
     if (CAST[id]) { clips.set(id, await movement()); const o = person(id); o.userData = { model: id }; return o; }
     if (DRAWN[id]) return DRAWN[id]();
-    const def = library.get(id), gltf = await loader.loadAsync(`/assets/polyfork/${id}.glb`), root = gltf.scene; root.updateMatrixWorld(true);
+    const def = library.get(id), gltf = await loader.loadAsync(`/assets/polyfork/${id}.glb`), root = new THREE.Group(); root.add(gltf.scene); gltf.scene.scale.multiplyScalar(fit(id)); root.updateMatrixWorld(true);
     let out = root;
     if (def.rig || def.drive) root.traverse(o => { if (o.isMesh) { const [see, both] = kind(o.material); o.material = MAT[see][both]; o.castShadow = !see; o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; } });
     else { // still objects become a few meshes
