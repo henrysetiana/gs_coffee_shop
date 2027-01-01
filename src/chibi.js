@@ -74,14 +74,31 @@ const skirt = ([x, y]) => { const t = sm(.56, .3, y) * .55, l = sm(-.06, .06, x)
 /** Value at t of a smooth line through [t, value] points. */
 const along = (l, t) => { if (t >= l[0][0]) return l[0][1]; for (let i = 1; i < l.length; i++) if (t >= l[i][0]) { const a = l[i - 1], b = l[i], k = (a[0] - t) / (a[0] - b[0]); return a[1] + (b[1] - a[1]) * (k * k * (3 - 2 * k) * .35 + k * .65); } return l.at(-1)[1]; };
 // Outline of the head by height (1 = crown, 0 = above the eyes, -1 = chin): seen from the front, the face from the side, the back of the skull.
-const WIDE = [[0, 1], [-.15, .995], [-.3, .965], [-.45, .895], [-.6, .775], [-.72, .635], [-.82, .49], [-.9, .355], [-.96, .225], [-1, 0]];
+// Real face shapes, simplified. wide = half width from the temples (0) over the cheekbones (-.25) and jaw (-.7) to the chin (-1);
+// down = length of the lower face; chin = how flat and far forward the chin is. The skull above stays the same, so all hair and hats fit.
+const SHAPES = {
+  oval: { down: .197, chin: 0, wide: [[0, 1], [-.15, .995], [-.3, .965], [-.45, .895], [-.6, .775], [-.72, .635], [-.82, .49], [-.9, .355], [-.96, .225], [-1, 0]] },
+  round: { down: .174, chin: -.3, wide: [[0, 1], [-.15, 1.03], [-.3, 1.045], [-.45, 1.02], [-.6, .94], [-.72, .835], [-.82, .71], [-.9, .56], [-.96, .38], [-1, 0]] },
+  square: { down: .199, chin: 1, wide: [[0, 1], [-.15, .985], [-.3, .97], [-.45, .955], [-.58, .935], [-.68, .895], [-.755, .81], [-.83, .67], [-.9, .535], [-.95, .43], [-.985, .31], [-1, 0]] },
+  heart: { down: .203, chin: -.1, wide: [[0, 1.015], [-.15, 1.005], [-.3, .935], [-.45, .815], [-.6, .655], [-.72, .5], [-.82, .36], [-.9, .25], [-.96, .16], [-1, 0]] },
+  diamond: { down: .207, chin: .5, wide: [[0, .97], [-.12, 1.02], [-.25, 1.055], [-.36, 1], [-.5, .84], [-.64, .67], [-.77, .51], [-.86, .405], [-.93, .315], [-.98, .21], [-1, 0]] },
+  long: { down: .225, chin: .6, wide: [[0, .97], [-.15, .935], [-.3, .9], [-.45, .855], [-.6, .79], [-.72, .7], [-.82, .585], [-.9, .465], [-.96, .325], [-1, 0]] },
+  pear: { down: .189, chin: .1, wide: [[0, .94], [-.15, .955], [-.3, 1], [-.45, 1.045], [-.58, 1.04], [-.7, .96], [-.8, .815], [-.88, .635], [-.95, .41], [-1, 0]] },
+};
+let shape = SHAPES.oval; // of the person being built
 const FACE = [[0, 1], [-.15, .985], [-.3, .99], [-.5, .985], [-.68, .945], [-.82, .86], [-.91, .73], [-.97, .5], [-1, 0]], BACK = [[0, 1], [-.2, .95], [-.4, .82], [-.58, .62], [-.72, .45], [-.86, .3], [-1, 0]];
-const HW = .16, UP = .187, DOWN = .197, FRONT = .15, REAR = .18;
+const HW = .16, UP = .187, FRONT = .15, REAR = .18;
 /** Point on the head: az 0 = face, pol 0 = crown, 180 = chin (degrees), off = metres above the skin. */
 function head(az, pol, off = 0) {
   const a = az * RAD, v = Math.cos(pol * RAD), sn = Math.sin(a), cs = Math.cos(a), round = Math.sqrt(Math.max(0, 1 - v * v)), f = cs > 0;
-  const w = v >= 0 ? round : along(WIDE, v), d = v >= 0 ? round : along(f ? FACE : BACK, v), nose = f ? .013 * Math.exp(-((sn / .13) ** 2) - ((v + .47) / .1) ** 2) : 0;
-  return [(HW * w + off * round) * sn, CY + (v > 0 ? UP : DOWN) * v + off * v, ((f ? FRONT : REAR) * d + off * round) * (f ? cs ** .88 : cs) + nose];
+  const w = v >= 0 ? round : along(shape.wide, v), d = v >= 0 ? round : along(f ? FACE : BACK, v), nose = f ? .013 * Math.exp(-((sn / .13) ** 2) - ((v + .47) / .1) ** 2) : 0;
+  const chin = f ? .016 * shape.chin * sm(-.62, -.88, v) * cs * cs : 0;
+  return [(HW * w + off * round) * sn, CY + (v > 0 ? UP : shape.down) * v + off * v, ((f ? FRONT : REAR) * d + off * round) * (f ? cs ** .88 : cs) + nose + chin * Math.min(1, d * 1.4)];
+}
+
+/** Keep a point of something worn at least `gap` metres outside the cheeks, jaw and chin, whatever the face shape. */
+function outside([x, y, z], gap) {
+  const v = (y - CY) / shape.down; if (v > 0 || v < -1) return [x, y, z]; const f = z > 0, W = HW * along(shape.wide, v) + gap, D = (f ? FRONT : REAR) * along(f ? FACE : BACK, v) + gap + (f ? .016 * Math.max(0, shape.chin) * sm(-.62, -.88, v) : 0), n = Math.hypot(x / W, z / D), k = n < 1 && n > .05 ? 1 / n : 1; return [x * k, y, z * k];
 }
 
 // ---------- hair: big pointed locks that flow over the skull and then hang ----------
@@ -184,7 +201,7 @@ function hijab(B, c) {
   B.tube([[0, .985, -.005, .1, .1], [0, .945, 0, .1, .1], [0, .9, .005, .125, .113], [0, .84, .01, .162, .13], [0, .775, .012, .172, .14], [0, .763, .012, .158, .126]], 'y', ink, ([, y]) => [['Head', sm(.9, .97, y)], ['Spine2', 1 - sm(.9, .97, y)]], 36);
 }
 /** Cloth around the face: b = angle from the front of the face, k = way round (0-1). The opening is long enough to frame the chin. */
-function hood(b, k, off) { const B = b * RAD, a = k * 2 * Math.PI, x = Math.sin(B) * Math.cos(a), y = Math.sin(B) * Math.sin(a), z = Math.cos(B), low = y < 0 ? 1 + .17 * sm(95, 45, b) : 1; return [(HW + off) * x * (y < 0 ? 1 - .12 * y * y : 1), CY - .004 + (UP + off) * y * low, ((z > 0 ? FRONT : REAR) + off) * z + (y < 0 ? .02 * y * y : 0)]; }
+function hood(b, k, off) { const B = b * RAD, a = k * 2 * Math.PI, x = Math.sin(B) * Math.cos(a), y = Math.sin(B) * Math.sin(a), z = Math.cos(B), low = y < 0 ? 1 + .17 * sm(95, 45, b) : 1; return outside([(HW + off) * x * (y < 0 ? 1 - .12 * y * y : 1), CY - .004 + (UP + off) * y * low * (y < 0 ? Math.max(1, shape.down / .197) : 1), ((z > 0 ? FRONT : REAR) + off) * z + (y < 0 ? .02 * y * y : 0)], off * .7 + .002); }
 
 const shade = (h, t, to = '#3a1d3a') => '#' + new THREE.Color(h).lerp(new THREE.Color(to), t).getHexString();
 
@@ -217,7 +234,7 @@ const baseballCap = (B, c, peak) => { B.sheet(12, 40, (r, k) => drape(k * 360 - 
 const strawHat = (B, c, band) => { B.sheet(10, 40, (r, k) => drape(k * 360 - 180, r * 58, .07), c, 'Head'); B.sheet(4, 40, (r, k) => drape(k * 360 - 180, 48 + r * 10, .075), band, 'Head'); B.sheet(7, 48, (r, k) => { const a = k * 360 - 180, p = drape(a, 57, .066), R = 1 + .62 * r; return [p[0] * R, p[1] - .035 * r * r + .012 * Math.sin(k * 6 * Math.PI) * r, p[2] * R]; }, c, 'Head'); };
 /** Black felt cap worn with a koko shirt. */
 const peci = (B, c) => B.tube([[0, 1.2, -.006, .162, .178], [0, 1.212, -.006, .17, .186], [0, 1.338, -.012, .156, .172], [0, 1.35, -.012, .144, .16]], 'y', c, 'Head', 32);
-const glasses = (B, c) => { const z = x => .164 - 3.3 * x * x; for (const s of [-1, 1]) { B.sheet(28, 6, (r, k) => { const a = r * 2 * Math.PI, u = k * 2 * Math.PI, R = .046 + Math.cos(u) * .0018, x = .068 * s + Math.cos(a) * R * 1.06; return [x, 1.086 + Math.sin(a) * R, z(x) + Math.sin(u) * .0018]; }, c, 'Head'); B.sheet(6, 6, (r, k) => { const u = k * 2 * Math.PI, e = [.117 * s, 1.096, z(.117)], f = [.164 * s, 1.1, -.01]; return [e[0] + (f[0] - e[0]) * r ** .6, e[1] + (f[1] - e[1]) * r + Math.cos(u) * .004, e[2] + (f[2] - e[2]) * r + Math.sin(u) * .003]; }, c, 'Head'); } B.tube([[-.022, 1.09, .164, .0036, .0036], [0, 1.094, .168, .0036, .0036], [.022, 1.09, .164, .0036, .0036]], 'x', c, 'Head', 6); };
+const glasses = (B, c) => { const z = x => .164 - 3.3 * x * x; for (const s of [-1, 1]) { B.sheet(28, 6, (r, k) => { const a = r * 2 * Math.PI, u = k * 2 * Math.PI, R = .046 + Math.cos(u) * .0018, x = .068 * s + Math.cos(a) * R * 1.06; return [x, 1.086 + Math.sin(a) * R, z(x) + Math.sin(u) * .0018]; }, c, 'Head'); B.sheet(6, 6, (r, k) => { const u = k * 2 * Math.PI, e = [.117 * s, 1.096, z(.117)], f = [.164 * s, 1.1, -.01]; return outside([e[0] + (f[0] - e[0]) * r ** .6, e[1] + (f[1] - e[1]) * r + Math.cos(u) * .004, e[2] + (f[2] - e[2]) * r + Math.sin(u) * .003], .006 + Math.sin(u) * .003); }, c, 'Head'); } B.tube([[-.022, 1.09, .164, .0036, .0036], [0, 1.094, .168, .0036, .0036], [.022, 1.09, .164, .0036, .0036]], 'x', c, 'Head', 6); };
 
 // ---------- patterns ----------
 const around = p => Math.atan2(p[0], p[2]), onBody = p => Math.abs(p[0]) < .135;
@@ -260,35 +277,35 @@ const OUTFITS = {
 };
 const EXTRAS = { pack: B => pack(B, '#e3a93d', '#b97f24'), packBlue: B => pack(B, '#4f7fa8', '#345a80'), packPink: B => pack(B, '#e59ab0', '#b9657f'), tote: B => tote(B, '#f2c14e', '#e0523f'), sling: B => sling(B, '#7a4a34', '#a5713f'), glasses: B => glasses(B, '#3b2a33'), cap: B => baseballCap(B, '#d9574a', '#a53a36'), straw: B => strawHat(B, '#ecd08c', '#d9574a'), peci: B => peci(B, '#2c2a33') };
 
-/** Everyone in the library. wear + style + extras can be combined freely; try combinations on /cast.html. */
+/** Everyone in the library. wear + face + style + extras can be combined freely; try combinations on /cast.html. */
 export const CAST = {
-  'student-in-a-hoodie-7c8223': { title: 'Hoodie, male', male: 1, wear: 'hoodie', style: 'messy', skin: '#f6c9a2', hair: '#7a4a35', iris: '#8a5a2c', rest: ['neutral', 'neutral', 'calm', 'focused', 'thinking'], near: ['smile'] },
-  'hoodie-f': { title: 'Hoodie, female', wear: 'hoodie', style: 'twin', clip: '#f0c04a', skin: '#f9d3b4', hair: '#4b4a6a', iris: '#7a5aa8', rest: ['smug', 'happy', 'neutral', 'excited', 'annoyed'], near: ['excited', 'smug'] },
-  'sma-m': { title: 'Student SMA, male', male: 1, wear: 'sma', style: 'curtain', extras: ['packBlue'], skin: '#e6b085', hair: '#3f3a48', iris: '#6b4a2e', rest: ['sleepy', 'neutral', 'yawn', 'smug', 'talking'], near: ['neutral', 'surprised'] },
-  'student-with-a-backpack-base': { title: 'Student SMA, female', wear: 'sma', style: 'pony', extras: ['pack'], skin: '#f3c49c', hair: '#5b3f4c', iris: '#a8613a', rest: ['annoyed', 'excited', 'smug', 'neutral', 'sad', 'happy'], near: ['shy'] },
-  'sma-hijab': { title: 'Student SMA, hijab', wear: 'sma', hijab: '#f6f3ea', extras: ['packPink'], skin: '#eab88c', hair: '#3a2a2a', iris: '#6b4630', rest: ['focused', 'calm', 'thinking', 'talking'], near: ['smile', 'shy'] },
-  'smp-m': { title: 'Student SMP, male', male: 1, size: .92, wear: 'smp', style: 'crew', extras: ['pack'], skin: '#d99e70', hair: '#3c3540', iris: '#5b4634', rest: ['excited', 'happy', 'thinking', 'neutral'], near: ['excited', 'surprised'] },
-  'smp-f': { title: 'Student SMP, female', size: .92, wear: 'smp', style: 'braid', extras: ['glasses', 'packPink'], skin: '#f6c9a2', hair: '#6a4436', iris: '#5f7f4a', rest: ['focused', 'shy', 'thinking', 'worried', 'neutral'], near: ['shy', 'surprised'] },
-  'food-delivery-rider-base': { title: 'Ojol rider, male', male: 1, brow: 9, wear: 'ojol', style: 'under', box: 1, skin: '#d99e70', hair: '#453d50', iris: '#6b4a2e', rest: ['worried', 'annoyed', 'focused', 'neutral', 'yawn'], near: ['worried', 'talking'] },
-  'ojol-f': { title: 'Ojol rider, female', wear: 'ojol', style: 'low', clip: '#f0c04a', skin: '#eab88c', hair: '#5a3a34', iris: '#8a5a2c', rest: ['focused', 'smile', 'neutral', 'talking', 'thinking'], near: ['smile', 'happy'] },
-  'ojol-hijab': { title: 'Ojol rider, hijab', wear: 'ojol', hijab: '#4a4f5e', box: 1, skin: '#f0c198', hair: '#3a2a2a', iris: '#5b4634', rest: ['calm', 'focused', 'worried', 'neutral'], near: ['smile', 'talking'] },
-  'barista-505240': { title: 'Barista, male', male: 1, wear: 'barista', style: 'parted', skin: '#eab88c', hair: '#4d4358', iris: '#4f7a4a', rest: ['focused', 'focused', 'neutral', 'thinking', 'talking', 'calm'], near: ['smile', 'happy', 'talking'] },
-  'barista-f': { title: 'Barista, female', wear: 'barista', style: 'bun', clip: '#d9574a', skin: '#f6cba8', hair: '#8a5236', iris: '#8a5a2c', rest: ['focused', 'smile', 'calm', 'talking', 'thinking'], near: ['happy', 'smile', 'talking'] },
-  'casual-m': { title: 'Casual, male', male: 1, size: 1.04, wear: 'casual', style: 'curly', skin: '#d6a075', hair: '#4a3832', iris: '#6b4a2e', rest: ['calm', 'happy', 'neutral', 'thinking'], near: ['happy', 'smile'] },
-  'cafe-customer-ca7e8e': { title: 'Casual, female', wear: 'casual', style: 'bob', clip: '#f6d04d', skin: '#fbd9bd', hair: '#b0623c', iris: '#3f7f8c', rest: ['calm', 'thinking', 'neutral', 'sleepy', 'happy'], near: ['surprised', 'smug', 'smile'] },
-  'man-walking-base': { title: 'Batik, male', male: 1, brow: 9, eye: 1.06, bare: 1, size: 1.04, wear: 'batik', style: 'spiky', skin: '#e6b085', hair: '#5a4a48', iris: '#5b4634', rest: ['neutral', 'annoyed', 'yawn', 'thinking', 'sleepy'], near: ['neutral', 'annoyed', 'surprised'] },
-  'batik-f': { title: 'Batik, female', size: 1.02, wear: 'batik', style: 'wavy', extras: ['sling'], skin: '#eab88c', hair: '#54362f', iris: '#7a5236', rest: ['calm', 'smile', 'neutral', 'thinking'], near: ['smile', 'talking'] },
-  'office-m': { title: 'Office, male', male: 1, bare: 1, size: 1.05, wear: 'office', style: 'knot', extras: ['glasses'], skin: '#f3c49c', hair: '#3f3c4a', iris: '#4f6a80', rest: ['worried', 'sleepy', 'focused', 'annoyed', 'yawn'], near: ['neutral', 'worried'] },
-  'office-f': { title: 'Office, female', size: 1.02, wear: 'office', style: 'long', skin: '#fbd9bd', hair: '#463a4c', iris: '#6a5a8c', rest: ['neutral', 'annoyed', 'focused', 'thinking', 'talking'], near: ['neutral', 'smile'] },
-  'sport-m': { title: 'Sport, male', male: 1, wear: 'sport', style: 'under', extras: ['cap'], skin: '#cf9468', hair: '#3c3540', iris: '#5b4634', rest: ['excited', 'focused', 'happy', 'neutral'], near: ['happy', 'excited'] },
-  'sport-f': { title: 'Sport, female', wear: 'sport', style: 'pony', clip: '#8fd0c8', skin: '#e3ab80', hair: '#3f3644', iris: '#4f7a6a', rest: ['focused', 'excited', 'neutral', 'smile'], near: ['happy', 'surprised'] },
-  'muslim-m': { title: 'Koko and sarong, male', male: 1, bare: 1, size: 1.03, wear: 'muslim', style: 'under', extras: ['peci'], skin: '#d99e70', hair: '#3a343e', iris: '#5b4634', rest: ['calm', 'calm', 'neutral', 'thinking', 'smile'], near: ['smile', 'happy'] },
-  'woman-with-shopping-bag-base': { title: 'Tunic and hijab, female', wear: 'muslim', hijab: '#d98fa0', extras: ['tote'], skin: '#f0c198', hair: '#3a2a2a', iris: '#7a5236', rest: ['talking', 'calm', 'talking', 'worried', 'neutral'], near: ['smile', 'talking', 'surprised'] },
-  'holiday-m': { title: 'Holiday, male', male: 1, wear: 'holiday', style: 'curtain', extras: ['sling'], skin: '#eab88c', hair: '#a5683c', iris: '#3f7f8c', rest: ['happy', 'calm', 'smug', 'excited'], near: ['happy', 'smug'] },
-  'holiday-f': { title: 'Holiday, female', wear: 'holiday', style: 'long', extras: ['straw'], skin: '#f9d3b4', hair: '#8a5438', iris: '#4f8a5c', rest: ['happy', 'excited', 'calm', 'thinking'], near: ['excited', 'happy'] },
+  'student-in-a-hoodie-7c8223': { title: 'Hoodie, male', face: 'oval', male: 1, wear: 'hoodie', style: 'messy', skin: '#f6c9a2', hair: '#7a4a35', iris: '#8a5a2c', rest: ['neutral', 'neutral', 'calm', 'focused', 'thinking'], near: ['smile'] },
+  'hoodie-f': { title: 'Hoodie, female', face: 'heart', wear: 'hoodie', style: 'twin', clip: '#f0c04a', skin: '#f9d3b4', hair: '#4b4a6a', iris: '#7a5aa8', rest: ['smug', 'happy', 'neutral', 'excited', 'annoyed'], near: ['excited', 'smug'] },
+  'sma-m': { title: 'Student SMA, male', face: 'long', male: 1, wear: 'sma', style: 'curtain', extras: ['packBlue'], skin: '#e6b085', hair: '#3f3a48', iris: '#6b4a2e', rest: ['sleepy', 'neutral', 'yawn', 'smug', 'talking'], near: ['neutral', 'surprised'] },
+  'student-with-a-backpack-base': { title: 'Student SMA, female', face: 'oval', wear: 'sma', style: 'pony', extras: ['pack'], skin: '#f3c49c', hair: '#5b3f4c', iris: '#a8613a', rest: ['annoyed', 'excited', 'smug', 'neutral', 'sad', 'happy'], near: ['shy'] },
+  'sma-hijab': { title: 'Student SMA, hijab', face: 'round', wear: 'sma', hijab: '#f6f3ea', extras: ['packPink'], skin: '#eab88c', hair: '#3a2a2a', iris: '#6b4630', rest: ['focused', 'calm', 'thinking', 'talking'], near: ['smile', 'shy'] },
+  'smp-m': { title: 'Student SMP, male', face: 'round', male: 1, size: .92, wear: 'smp', style: 'crew', extras: ['pack'], skin: '#d99e70', hair: '#3c3540', iris: '#5b4634', rest: ['excited', 'happy', 'thinking', 'neutral'], near: ['excited', 'surprised'] },
+  'smp-f': { title: 'Student SMP, female', face: 'pear', size: .92, wear: 'smp', style: 'braid', extras: ['glasses', 'packPink'], skin: '#f6c9a2', hair: '#6a4436', iris: '#5f7f4a', rest: ['focused', 'shy', 'thinking', 'worried', 'neutral'], near: ['shy', 'surprised'] },
+  'food-delivery-rider-base': { title: 'Ojol rider, male', face: 'square', male: 1, brow: 9, wear: 'ojol', style: 'under', box: 1, skin: '#d99e70', hair: '#453d50', iris: '#6b4a2e', rest: ['worried', 'annoyed', 'focused', 'neutral', 'yawn'], near: ['worried', 'talking'] },
+  'ojol-f': { title: 'Ojol rider, female', face: 'diamond', wear: 'ojol', style: 'low', clip: '#f0c04a', skin: '#eab88c', hair: '#5a3a34', iris: '#8a5a2c', rest: ['focused', 'smile', 'neutral', 'talking', 'thinking'], near: ['smile', 'happy'] },
+  'ojol-hijab': { title: 'Ojol rider, hijab', face: 'heart', wear: 'ojol', hijab: '#4a4f5e', box: 1, skin: '#f0c198', hair: '#3a2a2a', iris: '#5b4634', rest: ['calm', 'focused', 'worried', 'neutral'], near: ['smile', 'talking'] },
+  'barista-505240': { title: 'Barista, male', face: 'diamond', male: 1, wear: 'barista', style: 'parted', skin: '#eab88c', hair: '#4d4358', iris: '#4f7a4a', rest: ['focused', 'focused', 'neutral', 'thinking', 'talking', 'calm'], near: ['smile', 'happy', 'talking'] },
+  'barista-f': { title: 'Barista, female', face: 'round', wear: 'barista', style: 'bun', clip: '#d9574a', skin: '#f6cba8', hair: '#8a5236', iris: '#8a5a2c', rest: ['focused', 'smile', 'calm', 'talking', 'thinking'], near: ['happy', 'smile', 'talking'] },
+  'casual-m': { title: 'Casual, male', face: 'pear', male: 1, size: 1.04, wear: 'casual', style: 'curly', skin: '#d6a075', hair: '#4a3832', iris: '#6b4a2e', rest: ['calm', 'happy', 'neutral', 'thinking'], near: ['happy', 'smile'] },
+  'cafe-customer-ca7e8e': { title: 'Casual, female', face: 'heart', wear: 'casual', style: 'bob', clip: '#f6d04d', skin: '#fbd9bd', hair: '#b0623c', iris: '#3f7f8c', rest: ['calm', 'thinking', 'neutral', 'sleepy', 'happy'], near: ['surprised', 'smug', 'smile'] },
+  'man-walking-base': { title: 'Batik, male', face: 'square', male: 1, brow: 9, eye: 1.06, bare: 1, size: 1.04, wear: 'batik', style: 'spiky', skin: '#e6b085', hair: '#5a4a48', iris: '#5b4634', rest: ['neutral', 'annoyed', 'yawn', 'thinking', 'sleepy'], near: ['neutral', 'annoyed', 'surprised'] },
+  'batik-f': { title: 'Batik, female', face: 'pear', size: 1.02, wear: 'batik', style: 'wavy', extras: ['sling'], skin: '#eab88c', hair: '#54362f', iris: '#7a5236', rest: ['calm', 'smile', 'neutral', 'thinking'], near: ['smile', 'talking'] },
+  'office-m': { title: 'Office, male', face: 'long', male: 1, bare: 1, size: 1.05, wear: 'office', style: 'knot', extras: ['glasses'], skin: '#f3c49c', hair: '#3f3c4a', iris: '#4f6a80', rest: ['worried', 'sleepy', 'focused', 'annoyed', 'yawn'], near: ['neutral', 'worried'] },
+  'office-f': { title: 'Office, female', face: 'diamond', size: 1.02, wear: 'office', style: 'long', skin: '#fbd9bd', hair: '#463a4c', iris: '#6a5a8c', rest: ['neutral', 'annoyed', 'focused', 'thinking', 'talking'], near: ['neutral', 'smile'] },
+  'sport-m': { title: 'Sport, male', face: 'square', male: 1, wear: 'sport', style: 'under', extras: ['cap'], skin: '#cf9468', hair: '#3c3540', iris: '#5b4634', rest: ['excited', 'focused', 'happy', 'neutral'], near: ['happy', 'excited'] },
+  'sport-f': { title: 'Sport, female', face: 'square', wear: 'sport', style: 'pony', clip: '#8fd0c8', skin: '#e3ab80', hair: '#3f3644', iris: '#4f7a6a', rest: ['focused', 'excited', 'neutral', 'smile'], near: ['happy', 'surprised'] },
+  'muslim-m': { title: 'Koko and sarong, male', face: 'round', male: 1, bare: 1, size: 1.03, wear: 'muslim', style: 'under', extras: ['peci'], skin: '#d99e70', hair: '#3a343e', iris: '#5b4634', rest: ['calm', 'calm', 'neutral', 'thinking', 'smile'], near: ['smile', 'happy'] },
+  'woman-with-shopping-bag-base': { title: 'Tunic and hijab, female', face: 'oval', wear: 'muslim', hijab: '#d98fa0', extras: ['tote'], skin: '#f0c198', hair: '#3a2a2a', iris: '#7a5236', rest: ['talking', 'calm', 'talking', 'worried', 'neutral'], near: ['smile', 'talking', 'surprised'] },
+  'holiday-m': { title: 'Holiday, male', face: 'diamond', male: 1, wear: 'holiday', style: 'curtain', extras: ['sling'], skin: '#eab88c', hair: '#a5683c', iris: '#3f7f8c', rest: ['happy', 'calm', 'smug', 'excited'], near: ['happy', 'smug'] },
+  'holiday-f': { title: 'Holiday, female', face: 'round', wear: 'holiday', style: 'long', extras: ['straw'], skin: '#f9d3b4', hair: '#8a5438', iris: '#4f8a5c', rest: ['happy', 'excited', 'calm', 'thinking'], near: ['excited', 'happy'] },
 };
 /** What the mixer on /cast.html can choose from. */
-export const WARDROBE = { wear: Object.keys(OUTFITS), style: [...Object.keys(HAIR), 'hijab'], extras: Object.keys(EXTRAS) };
+export const WARDROBE = { wear: Object.keys(OUTFITS), face: Object.keys(SHAPES), style: [...Object.keys(HAIR), 'hijab'], extras: Object.keys(EXTRAS) };
 
 const cloth = sketchMaterial({ vertexColors: true, side: THREE.DoubleSide, wash: 0, hatch: .05, figure: true });
 // Coloured line art: a slightly larger dark copy of the body seen from the inside.
@@ -298,9 +315,9 @@ line.onBeforeCompile = s => { s.uniforms.uMask = MASK; s.uniforms.uAmb = LIT.amb
 /** Under a helmet, cap or peci only flat styles fit, so others are swapped for one that does. */
 const underHat = d => (d.wear === 'ojol' || d.extras?.some(e => e === 'cap' || e === 'peci')) && !/under|low/.test(d.style) ? (d.male ? 'under' : 'low') : d.style;
 export function person(id) {
-  const d = CAST[id], { root: hips, list } = skeleton(), B = new Body(); d.hijab ? hijab(B, d.hijab) : HAIR[underHat(d)](B, hairInk(d.hair), d); OUTFITS[d.wear](B, d, !d.male); for (const e of d.extras || []) EXTRAS[e](B, d);
+  const d = CAST[id]; shape = SHAPES[d.face] || SHAPES.oval; const { root: hips, list } = skeleton(), B = new Body(); d.hijab ? hijab(B, d.hijab) : HAIR[underHat(d)](B, hairInk(d.hair), d); OUTFITS[d.wear](B, d, !d.male); for (const e of d.extras || []) EXTRAS[e](B, d);
   B.tube([[0, .87, -.004, .034, .034], [0, .93, 0, .031, .031], [0, .985, .005, .035, .035]], 'y', shade(d.skin, .12, '#b5533c'), ([, y]) => [['Neck', 1 - sm(.92, .97, y)], ['Head', sm(.92, .97, y)]], 10); if (!d.hijab) for (const s of [-1, 1]) B.ball([.163 * s, 1.073, -.008], [.017, .034, .024], d.skin, 'Head', .3 * s);
-  const H = new Body().sheet(57, 64, (r, c) => head(c * 360 - 180, r * 180), '#ffffff', 'Head').geo(), P = H.attributes.position, uv = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) { uv[i * 2] = P.getZ(i) < -.02 ? .03 : .5 + P.getX(i) / .42; uv[i * 2 + 1] = .5 + (P.getY(i) - 1.1) / .42; } H.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const H = new Body().sheet(57, 64, (r, c) => head(c * 360 - 180, r * 180), '#ffffff', 'Head').geo(), P = H.attributes.position, uv = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) { uv[i * 2] = P.getZ(i) < -.02 ? .03 : .5 + P.getX(i) / .42; uv[i * 2 + 1] = .5 + ((y => y < CY ? CY + (y - CY) * .197 / shape.down : y)(P.getY(i)) - 1.1) / .42; } H.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   const map = faceSheet({ ...d, bare: d.bare || d.hijab || /curtain|crew|knot|curly/.test(d.style) });
   const out = new THREE.Group().add(hips), bones = new THREE.Skeleton(list), g = B.geo(); hips.updateMatrixWorld(true); bones.calculateInverses();
   const add = (geo, mat, shadow) => { const m = new THREE.SkinnedMesh(geo, mat); m.bind(bones, new THREE.Matrix4()); m.castShadow = m.receiveShadow = shadow; m.frustumCulled = false; out.add(m); return m; };
