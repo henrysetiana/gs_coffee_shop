@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { sketchMaterial } from './style.js';
 import { CAST, fitClip, person } from './chibi.js';
+import { createMood } from './face.js';
 import { leafMaterial, shadeTree } from './plants.js';
 
 const DEV = import.meta.env.DEV, json = async (url, or) => { try { const r = await fetch(url, { cache: 'no-store' }); return r.ok && /json/.test(r.headers.get('content-type')) ? await r.json() : or; } catch { return or; } };
@@ -135,10 +136,10 @@ export function template(id) {
   return cache.get(id);
 }
 export async function instance(id) {
-  const t = await template(id), obj = cloneRig(t.root), wheels = [], steers = [], mixers = [];
+  const t = await template(id), obj = cloneRig(t.root), wheels = [], steers = [], mixers = [], moods = [];
   obj.rotation.order = 'YXZ';
-  obj.traverse(o => { if (isWheel(o)) wheels.push(o); else if (isSteer(o)) steers.push({ o, q: o.quaternion.clone() }); const c = o.userData.model && clips.get(o.userData.model); if (c) { const m = new THREE.AnimationMixer(o); m.clipAction(THREE.AnimationClip.findByName(c, 'Idle') || c[0]).play(); m.update(Math.random() * 2); mixers.push(m); } });
-  return { ...t, obj, wheels, steers, mixers };
+  obj.traverse(o => { if (isWheel(o)) wheels.push(o); else if (isSteer(o)) steers.push({ o, q: o.quaternion.clone() }); const c = o.userData.model && clips.get(o.userData.model); if (CAST[o.userData.model]) { const m = createMood(o, CAST[o.userData.model]); m.update(0); moods.push({ m, o }); } if (c) { const m = new THREE.AnimationMixer(o); m.clipAction(THREE.AnimationClip.findByName(c, 'Idle') || c[0]).play(); m.update(Math.random() * 2); mixers.push(m); } });
+  return { ...t, obj, wheels, steers, mixers, moods };
 }
 
 // ---------- thumbnails ----------

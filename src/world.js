@@ -19,7 +19,7 @@ export async function createWorld(scene) {
     place(it) { if (!it.obj) return; it.obj.position.set(it.x, it.y, it.z); it.obj.rotation.set(0, it.r * Math.PI / 180, 0, 'YXZ'); it.obj.scale.setScalar(it.s); },
     async attach(it) {
       const job = it.job = {};
-      try { const n = await instance(it.a); if (it.job !== job || it.gone) return; it.obj?.removeFromParent(); Object.assign(it, { obj: n.obj, foot: n.foot, walls: n.walls, floors: n.floors, rooms: n.rooms, reach: n.reach, box: n.box, drive: n.drive, wheels: n.wheels, steers: n.steers, mixers: n.mixers }); it.obj.userData.item = it; world.place(it); root.add(it.obj); }
+      try { const n = await instance(it.a); if (it.job !== job || it.gone) return; it.obj?.removeFromParent(); Object.assign(it, { obj: n.obj, foot: n.foot, walls: n.walls, floors: n.floors, rooms: n.rooms, reach: n.reach, box: n.box, drive: n.drive, wheels: n.wheels, steers: n.steers, mixers: n.mixers, moods: n.moods }); it.obj.userData.item = it; world.place(it); root.add(it.obj); }
       catch (e) { console.warn(`Could not show "${it.a}":`, e.message); }
     },
     async add(d) { const it = { a: d.a, x: d.x, y: d.y || 0, z: d.z, r: d.r || 0, s: d.s || 1 }; items.push(it); await world.attach(it); return it; },
@@ -36,7 +36,8 @@ export async function createWorld(scene) {
     hides: (x, y, z) => items.some(it => within(it, 'rooms', x, z, .15)?.some(f => { const h = (y - it.obj.position.y) / it.obj.scale.x; return h > f[4] - .15 && h < f[5]; })),
     /** Does paving or a building of the scene cover this point? */
     covers: (x, z) => items.some(it => within(it, 'floors', x, z, .5)?.length || it.foot && it.rooms?.length && within(it, 'rooms', x, z)?.length),
-    update(dt, cam) { for (const it of items) if (it.mixers?.length && it.obj.position.distanceToSquared(cam) < 8100) it.mixers.forEach(m => m.update(dt)); },
+    /** `you` is the player on the street: people look at them and react. */
+    update(dt, cam, you) { for (const it of items) if (it.mixers?.length && it.obj.position.distanceToSquared(cam) < 8100) { it.mixers.forEach(m => m.update(dt)); let look = null; const p = it.obj.position; if (you) { const dx = you.x - p.x, dz = you.z - p.z, d = Math.hypot(dx, dz); if (d < 5) { const a = Math.atan2(dx, dz) - it.obj.rotation.y; look = Math.atan2(Math.sin(a), Math.cos(a)); } it.moods.forEach(q => q.m.meet(d, Math.abs(you.v), !!you.on)); } it.moods.forEach(q => q.m.update(dt, look)); } },
   };
   await world.restore((await load('scene', '/data/scene.json')).filter(d => d && typeof d.a === 'string' && [d.x, d.z].every(Number.isFinite)));
   return world;

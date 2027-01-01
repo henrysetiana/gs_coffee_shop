@@ -15,14 +15,14 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
   const ride = { car: await ridingClip('driving'), bike: await ridingClip('ride') }, UP = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), q = new THREE.Quaternion();
   const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 4, eye: false, on: null, person: null, near: null };
   const eyes = new THREE.Vector3(), root = new THREE.Group(); root.visible = false; scene.add(root);
-  let body, hips, mixer, acts = {}, now, idle = 0;
+  let body, hips, mood, still = 0, mixer, acts = {}, now, idle = 0;
 
   function play(name, speed = 1) { const a = acts[name] || acts.Idle; if (!a) return; a.timeScale = speed; if (a === now) return; a.reset().setEffectiveWeight(1).play(); if (now) now.crossFadeTo(a, .2, false); now = a; }
   /** Play as any person in the library. */
   me.become = async id => {
     if (!library.get(id)?.rig) id = DEFAULT;
     const n = await instance(id); if (body) body.removeFromParent();
-    body = n.obj; me.person = id; hips = body.getObjectByName('Hips'); root.add(body); mixer = new THREE.AnimationMixer(body); acts = {}; now = null;
+    body = n.obj; mood = n.moods[0]?.m; me.person = id; hips = body.getObjectByName('Hips'); root.add(body); mixer = new THREE.AnimationMixer(body); acts = {}; now = null;
     for (const c of [...clipsOf(id), ride.car, ride.bike]) acts[c.name] = mixer.clipAction(c);
     play('Idle'); if (me.on) seat(); localStorage.setItem('gs-person', id);
   };
@@ -85,7 +85,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     me.steer += (-s * lock - me.steer) * Math.min(1, dt * 6);
     const turn = me.v / (d.base * it.obj.scale.x) * Math.tan(me.steer), h = me.h + turn * dt, x = me.x + Math.sin(h) * me.v * dt, z = me.z + Math.cos(h) * me.v * dt;
     const c = carHit(x, z, 1), crash = c && Math.hypot(c.x - x, c.z - z) < Math.hypot(c.x - me.x, c.z - me.z);
-    if (crash || boxHits(it, x, z, h) && !boxHits(it, me.x, me.z, me.h)) me.v *= Math.abs(me.v) > 1 ? -.25 : 0;
+    if (crash || boxHits(it, x, z, h) && !boxHits(it, me.x, me.z, me.h)) { if (Math.abs(me.v) > 3) me.bump = 1; me.v *= Math.abs(me.v) > 1 ? -.25 : 0; }
     else { me.h = h; [me.x, me.z] = keep(x, z); }
     me.lean += ((d.kind === 'bike' ? -Math.max(-.6, Math.min(.6, Math.atan(me.v * turn / 9.8))) : 0) - me.lean) * Math.min(1, dt * 8);
     me.floor = world.floorAt(me.x, me.z, me.y); me.y += (me.floor - me.y) * Math.min(1, dt * 14); it.obj.position.set(me.x, me.y, me.z); it.obj.rotation.set(0, me.h, me.lean, 'YXZ');
@@ -93,10 +93,17 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     if (idle > .8 && Math.abs(me.v) > 1.5) me.yaw = turnTo(me.yaw, me.h + (me.v < 0 ? 0 : Math.PI), dt * 2.4);
     if (me.eye) me.yaw += turn * dt;
   }
+  /** Your own face: effort when running, joy at speed, boredom when nothing happens. */
+  function feelings(dt, busy) {
+    if (!mood) return; still = busy || me.on ? 0 : still + dt; const v = Math.abs(me.v);
+    if (me.bump) { me.bump = 0; mood.feel('surprised', 1.6, 3); } else if (me.on && v > 9) mood.feel('excited', 1.5, 1); else if (!me.on && me.vy > 1) mood.feel('excited', .9, 1); else if (!me.on && v > 4) mood.feel('focused', .6, 1); else if (still > 38) { still = 20; mood.feel('sleepy', 6, 1); } else if (still > 24 && still < 24 + dt * 2) mood.feel('yawn', 2.4, 1);
+    mood.update(dt);
+  }
+  me.feel = m => { still = 0; mood?.feel(m, 4, 4); mood && (mood.age = 0); };
   me.update = dt => {
     if (!body) return; idle += dt;
     const f = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), s = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft');
-    me.on ? drive(dt, f, s) : walk(dt, f, s); mixer.update(dt);
+    me.on ? drive(dt, f, s) : walk(dt, f, s); mixer.update(dt); feelings(dt, f || s);
     // Camera on an arm behind the player, pulled in when a wall is in the way.
     const top = me.y + (me.on ? me.on.drive.kind === 'bike' ? 1.3 : 1.5 : 1.12), cp = Math.cos(me.pitch), dir = v3.set(-Math.sin(me.yaw) * cp, Math.sin(me.pitch), -Math.cos(me.yaw) * cp); body.visible = !me.eye;
     if (me.eye) { root.updateWorldMatrix(true, false); body.getObjectByName('Head').getWorldPosition(eyes); camera.position.copy(eyes).addScaledVector(dir, .12); camera.position.y += .1; }

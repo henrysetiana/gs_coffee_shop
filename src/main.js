@@ -3,7 +3,6 @@ import { MapControls } from 'three/addons/controls/MapControls.js';
 import { buildCity, pts } from './city.js';
 import { traffic } from './traffic.js';
 import { inkPass, MASK, TIME } from './style.js';
-import { blink } from './chibi.js';
 import { crop, FOCUS } from './focus.js';
 import { meadow } from './plants.js';
 import { instance, library, loadLibrary } from './assets.js';
@@ -87,17 +86,18 @@ const say = (id, t) => { const el = $(id); if (el.textContent !== t) el.textCont
 function hud() {
   const it = me.on, name = i => library.get(i.a)?.title || 'vehicle';
   say('speed', it ? `${Math.round(Math.abs(me.v) * 3.6)} km/h` : ''); say('prompt', it ? Math.abs(me.v) < 4 ? `E – get off the ${name(it)}` : '' : me.near ? `E – ride the ${name(me.near)}` : '');
-  say('help', it ? 'W S to drive · A D to steer · Space to brake · drag to look · V first person' : 'W A S D to walk · Shift to run · Space to jump · drag to look · V first person');
+  say('help', it ? 'W S to drive · A D to steer · Space to brake · drag to look · V first person' : 'W A S D to walk · Shift to run · Space to jump · 1–9 expressions · drag to look · V first person');
 }
 const build = createBuilder({ clearTrees, scene, camera, orbit, dom: renderer.domElement, world, me, blocked, onOpen: () => { if (walking) { setWalk(false); look(me.x, me.z, 38); } }, onClose: () => { $('help').textContent = MAP_HELP; } });
 $('mode').onclick = e => { setWalk(!walking); e.target.blur(); };
 $('go').onchange = e => { const p = places[e.target.value]; if (p) walking ? setWalk(true, p.x, p.z) : look(p.x, p.z, p.dist, p.from); e.target.value = ''; e.target.blur(); };
 $('names').onclick = e => { const h = $('labels').toggleAttribute('hidden'); e.target.textContent = h ? 'Show names' : 'Hide names'; e.target.setAttribute('aria-pressed', !h); e.target.blur(); };
+const FEEL = Object.fromEntries(['smile', 'happy', 'surprised', 'sad', 'angry', 'shy', 'thinking', 'smug', 'crying'].map((m, i) => ['Digit' + (i + 1), m]));
 const typing = e => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
 addEventListener('keydown', e => {
   if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; keys[e.code] = true; if (!walking) return;
   if (/^(Space|Arrow)/.test(e.code)) e.preventDefault(); if (e.repeat) return;
-  if (e.code === 'KeyE') me.use(); else if (e.code === 'Space') me.jump(); else if (e.code === 'KeyV') me.eye = !me.eye;
+  if (e.code === 'KeyE') me.use(); else if (e.code === 'Space') me.jump(); else if (e.code === 'KeyV') me.eye = !me.eye; else if (FEEL[e.code]) me.feel(FEEL[e.code]);
 }); addEventListener('keyup', e => keys[e.code] = false); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 renderer.domElement.addEventListener('pointermove', e => { if (walking && e.buttons) me.look(e.movementX, e.movementY); });
 renderer.domElement.addEventListener('wheel', e => { if (walking) me.zoom(e.deltaY); }, { passive: true });
@@ -111,7 +111,7 @@ function step(dt) {
   const dir = camera.getWorldDirection(new THREE.Vector3()), R = walking ? 80 : Math.min(1500, Math.max(150, camera.position.distanceTo(orbit.target) * 1.15)), c = walking ? new THREE.Vector3(me.x, 0, me.z).addScaledVector(dir, 45) : orbit.target.clone();
   const tx = R * 2 / 4096 * 8; c.set(Math.round(c.x / tx) * tx, 0, Math.round(c.z / tx) * tx); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 1500);
   const sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 50; sc.far = 3600; sc.updateProjectionMatrix(); }
-  street.step(dt, walking ? me : null); world.update(dt, camera.position); build.update();
+  street.step(dt, walking ? me : null); world.update(dt, camera.position, walking ? me : null); build.update();
 }
 const v3 = new THREE.Vector3();
 function drawLabels() {
@@ -125,6 +125,6 @@ function render() {
 let stats = {}, last = performance.now();
 const start = places[0] || { x: 0, z: 0 }; look(start.x, start.z, start.dist || 380, start.from); $('help').textContent = MAP_HELP;
 $('labels').style.cssText = ''; document.head.append(Object.assign(document.createElement('style'), { textContent: '#labels[hidden]{display:none}' }));
-renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - last) / 1000); last = t; TIME.value = t / 1000; blink(t / 1000); step(Math.max(0, dt)); render(); });
+renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - last) / 1000); last = t; TIME.value = t / 1000; step(Math.max(0, dt)); render(); });
 $('load').remove();
 if (import.meta.env.DEV) window.game = { look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, build, library, instance, TIME, cars: street.cars, nearestStreet, step };
