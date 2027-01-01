@@ -17,6 +17,7 @@ The look is a hand-drawn picture book: gouache dabs, coloured-pencil lines, wate
 - `src/sky.js` – the colours and light of every hour (`HOURS`), the kinds of `WEATHER`, and when lamps and shops (`CLOSES`) switch on and off. Lamps of a model are listed in `MODEL_LAMPS` in `src/assets.js`; workshop parts painted `#fff3cf` (ceiling lamp), `#ffe2a0` (bulb) or `#f0c778` (window) light up by themselves.
 - `src/shadows.js` – soft shadows for the 6 lamps nearest to you; two are redrawn per frame. A lamp in `MODEL_LAMPS` has a place, direction and cone angle, and `cast: true` if it throws shadows.
 - `src/people.js` – people who walk about: who is out at which hour (`BUSY`, `KIND`, `SHIFT`), what they do (`VISITS`, `QUEUE`) and umbrellas. `src/nav.js` finds their way, `src/plaza.js` has the shops, opening hours and zebra crossings, `src/props.js` the things they carry.
+- `tools/shops.mjs` – fits out the shops (two minimarkets with a coffee corner, laundry, noodles, copies, dentist): `node tools/shops.mjs` writes them to `my-assets.json`. Shelves are parts of kind `goods`; the products are drawn in `src/goods.js`.
 - `src/rain.js` – raindrops and splashes, kept out from under roofs.
 - Chairs and benches: place a person on one in Build and they sit down; in Play, press E next to one. Sizes that fit the characters are in `FIT`, and places to sit in `SEATS`, both in `src/assets.js`.
 - `/cast.html` on the dev server – everyone up close with every expression, and a mixer to try any outfit, hair, colours and extra together.

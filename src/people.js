@@ -71,7 +71,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     kopi: { spots: [[9.75, -4.85], [9.95, -4.05], [10.1, -3.25], [10.15, -2.45], [10.1, -1.65]], face: way(-.5, -1), serve: [5, 9] },
     laundry: { spots: [[3.9, -2.65], [4.1, -1.85], [4.9, -1.2]], face: way(0, -1), serve: [6, 12] }, fotokopi: { spots: [[28.9, -2.65], [29.1, -1.85], [29.9, -1.2]], face: way(0, -1), serve: [6, 14] }, klinik: { spots: [[33.9, -2.65], [34.1, -1.85]], face: way(0, -1), serve: [6, 12] },
     bakmi: { spots: [[25.3, -6.6], [25.4, -5.8], [25.4, -5]], face: way(0, -1), serve: [5, 9] }, indo: { spots: [[20, -2.2], [19.6, -1.6], [18.9, -1.5]], face: way(1, 0), serve: [5, 9] }, alfa: { spots: [[.9, -2.4], [.5, -1.7]], face: way(1, 0), serve: [5, 9] },
-    indoKopi: { spots: [[14.9, -2.5], [15.5, -2.1]], face: way(-1, 0), serve: [5, 8] }, alfaKopi: { spots: [[-.9, -7.6], [-.6, -6.8]], face: way(0, -1), serve: [5, 8] },
+    indoKopi: { spots: [[14.9, -2.5], [15.5, -2.1]], face: way(-1, 0), serve: [5, 8] }, alfaKopi: { spots: [[-.9, -8.15], [-.6, -7.4]], face: way(0, -1), serve: [5, 8] },
   }; for (const k in QUEUE) lines[k] ||= [];
   function* queue(p, k) {
     const q = QUEUE[k], l = lines[k], off = () => { const i = l.indexOf(p); if (i >= 0) l.splice(i, 1); }; l.push(p); p.undo.push(off); let old = -1, cross = 0;
@@ -79,7 +79,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     off();
   }
   /** Look around between the shelves. */
-  const SHELF = { indo: [[16.5, -5], [18.4, -5.4], [15.4, -7.2], [19.4, -7.4], [17.4, -8.3]], alfa: [[.4, -4.4], [-.9, -5.6], [.9, -6.2]] };
+  const SHELF = { indo: [[15.85, -5.2], [17.65, -5.6], [19.45, -6.4], [15.85, -6.8], [17.2, -7.9]], alfa: [[-1.05, -3.6], [-1.05, -5.6], [1.3, -5.4], [1, -8.2]] };
   function* browse(p, k) { for (let n = 1 + Math.floor(Math.random() * 3); n > 0; n--) { const [s, d] = one(SHELF[k]); yield walk(p, s + rnd(-.3, .3), d + rnd(-.3, .3)); yield face(p, way(one([-1, 1]), 0)); yield wait(p, rnd(3, 7), one(['thinking', 'focused', 'neutral'])); } }
   const VISITS = {
     *kopi(p) { yield* queue(p, 'kopi'); give(p, 'LeftHand', newCup()); feel(p, 'happy', 4); const c = Math.random() < .75 && chair('kopi'); if (c) yield* rest(p, c, rnd(35, 100)); },
@@ -147,7 +147,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     const h = clock.hour, free = pool.filter(p => !p.live); if (!free.length) return; const w = free.map(p => Math.max(.02, KIND[p.wear]?.(h) ?? .5)); let r = Math.random() * w.reduce((a, b) => a + b), p = free[0]; for (let i = 0; i < free.length; i++) if ((r -= w[i]) <= 0) { p = free[i]; break; }
     if (inside) { [p.x, p.z] = at(rnd(-5, 40), one([16.9, 16.9, .9])); p.y = .15; p.h = way(one([-1, 1]), 0); } p.umb = Math.random() < .7; p.v = 0; root.add(p.obj); start(p, outing(p, inside)); p.obj.position.set(p.x, p.y, p.z);
   }
-  const wearOf = it => CAST[it.a]?.wear, shift = it => SHIFT[wearOf(it)] || [6.8 + (it.seed ||= Math.random()), 21 + it.seed], home = h => it => { const [a, b] = shift(it); return h < a || h > b; };
+  const wearOf = it => CAST[it.a]?.wear, shop = it => { const [s, d] = sd(it.x, it.z); return d < 0 && Object.values(SHOPS).find(S => Math.abs(s - S.s) < S.half); }, shift = it => wearOf(it) === 'polo' && shop(it) ? [shop(it).hours[0] - .2, shop(it).hours[1] + .2] : SHIFT[wearOf(it)] || [6.8 + (it.seed ||= Math.random()), 21 + it.seed], home = h => it => { const [a, b] = shift(it); return h < a || h > b; };
   /** Scene people whose day starts or ends. `now`: without walking there (time was changed, or nobody is looking). */
   function shifts(now) {
     for (const it of world.items) { if (!it.obj || it.moods?.length !== 1 || sd(it.x, it.z)[0] < -40) continue; const [s, d] = sd(it.x, it.z); if (s > 60 || Math.abs(d) > 30) continue; const away = home(clock.hour)(it);

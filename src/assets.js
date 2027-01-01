@@ -7,6 +7,7 @@ import { sketchMaterial } from './style.js';
 import { CAST, fitClip, person, sitClip } from './chibi.js';
 import { createMood } from './face.js';
 import { leafMaterial, shadeTree } from './plants.js';
+import { stock } from './goods.js';
 
 const DEV = import.meta.env.DEV, json = async (url, or) => { try { const r = await fetch(url, { cache: 'no-store' }); return r.ok && /json/.test(r.headers.get('content-type')) ? await r.json() : or; } catch { return or; } };
 const post = async (path, data) => { const r = await fetch('/__studio/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }), o = await r.json(); if (!r.ok) throw new Error(o.error); return o; };
@@ -15,7 +16,8 @@ export const save = async (name, list) => DEV ? post('save/' + name, list) : loc
 export const load = async (name, file) => (!DEV && JSON.parse(localStorage.getItem('gs-' + name) || 'null')) || json(file, []);
 
 // Paint that shines: ceiling lamps, hanging bulbs, lit windows (plain glass by day), the head of the street light.
-const GLOW = [['#fff3cf', 'x'], ['#ffe2a0', 'x'], ['#f0c778', 'x', '#5f8f98'], ['#f0efee', 'x'], ['#f0f3f5', 'x'], ['#eaeded', 'x'], ['#fff4d1', 'y'], ['#fff4d3', 'x']]; // the last two: ceiling panels of shops with opening hours, and of one that never closes
+const GLOW = [['#fff3cf', 'x'], ['#ffe2a0', 'x'], ['#f0c778', 'x', '#5f8f98'], ['#f0efee', 'x'], ['#f0f3f5', 'x'], ['#eaeded', 'x'], ['#fff4d1', 'y'], ['#fff4d3', 'x'], // the last two: ceiling panels of shops with opening hours, and of one that never closes
+  ...['#f8f6e6', '#1f5fb8', '#f4c43a', '#d83236', '#d22f30', '#f6c538'].map(c => [c, 'x'])]; // the lit fronts of the minimarkets
 // Lamps shine from the lamp itself, in a cone: where it is, reach in metres, colour, strength, direction, half angle in degrees.
 // halo = glow around a bulb you can see, beam = faint cone in the air, cast = throws shadows.
 const WARM = '#ffc98c', DOWN = [0, -1, 0], lamp = (at, r, col, power, dir, angle, more) => ({ at, r, col, power, dir, cos: Math.cos(angle * Math.PI / 180), ...more });
@@ -26,13 +28,14 @@ const MODEL_LAMPS = {
   'mumbai-vada-pav-cart': [lamp([.1, 1.86, .1], 3.4, WARM, 2.2, DOWN, 72)], 'manila-fish-ball-cart': [lamp([0, 1.66, 0], 3.4, WARM, 2.2, DOWN, 72)],
   'coffee-kiosk': [lamp([0, 2.8, 1.4], 5, WARM, 2.8, DOWN, 75)], 'campus-coffee-kiosk': [lamp([0, 2.25, .9], 4, WARM, 2.6, DOWN, 75)], 'food-truck': [lamp([1.9, 2.4, 0], 4, WARM, 2.4, [.5, -1, 0], 75)], 'bus-stop-shelter': [lamp([0, 2.3, .1], 4.8, '#e8f2ff', 2.6, DOWN, 75, { cast: true })],
 };
+const ALWAYS = /^(toserba|biru|merah)$/; // shops that never close
 function lampsIn(id, parts, box) {
   const out = [], f = fit(id), m = Object.keys(MODEL_LAMPS).find(n => id.startsWith(n)); if (m) for (const l of MODEL_LAMPS[m]) out.push({ ...l, at: l.at.map((v, i) => v * f[i]) });
   parts?.forEach(p => { const b = SHAPES[p.k] && BULB[p.color]; if (b) out.push(b(p.p)); });
   // A shop: its room is lit evenly from the ceiling, and light falls out through the front.
   const shop = /^my-ruko-(\w+)/.exec(id)?.[1]; if (shop && shop !== 'sewa') {
-    const w = (box.max.x - box.min.x) / 2, back = parts.find(p => p.k === 'box' && p.s[0] > 4 && p.s[1] > 3.5 && p.s[2] < .2 && p.p[2] > -11.5)?.p[2] ?? -6, hours = shop === 'toserba' ? 'always' : shop;
-    out.push({ at: [0, 2.1, back / 2 - .05], r: Math.hypot(w, back / 2), col: '#ffe0b4', power: 3.4, room: [w - .05, 1.95, -back / 2 - .02], shop: hours });
+    const w = (box.max.x - box.min.x) / 2, back = parts.find(p => p.k === 'box' && p.s[0] > 4 && p.s[1] > 3.5 && p.s[2] < .2 && p.p[2] > -11.5)?.p[2] ?? -6, hours = ALWAYS.test(shop) ? 'always' : shop, col = ALWAYS.test(shop) ? '#fff1da' : '#ffe0b4';
+    out.push({ at: [0, 2.1, back / 2 - .05], r: Math.hypot(w, back / 2), col, power: 3.4, room: [w - .05, 1.95, -back / 2 - .02], shop: hours });
     for (const x of w > 4 ? [-w / 2, w / 2] : [0]) out.push(lamp([x, 1.9, -.25], 9, '#ffdcae', 7, [0, -.45, 1], 78, { shop: hours }));
   }
   return out;
@@ -142,6 +145,7 @@ export async function buildPart(p) {
   let o;
   if (p.k === 'model') { o = cloneRig(await model(p.ref)); if (p.hide) p.hide.map(n => o.getObjectByName(n)).forEach(x => x?.removeFromParent()); if (p.colors && Object.keys(p.colors).length) recolour(o, p.colors); const g = new THREE.Group(); g.add(o); o = g; }
   else if (p.k === 'sign') o = sign(p);
+  else if (p.k === 'goods') { o = new THREE.Mesh(stock(p), MAT[0][1]); o.castShadow = o.receiveShadow = true; }
   else o = shape(SHAPES[p.k][1](), p.color, p.glass);
   o.position.set(...p.p); o.rotation.set(...p.r.map(THREE.MathUtils.degToRad)); o.scale.set(...p.s); return o;
 }
@@ -150,7 +154,7 @@ export async function buildPart(p) {
 const cache = new Map(), isWheel = o => /^wheel/i.test(o.name) && !/^wheel/i.test(o.parent?.name || ''), isSteer = o => /^steer/i.test(o.name);
 /** Shapes never move on their own, so all of them in one asset are drawn as one mesh (two with glass). */
 function joinShapes(root, parts) {
-  const set = [[], []]; [...root.children].forEach((o, i) => { if (o.isMesh && SHAPES[parts[i].k]) { set[+!!parts[i].glass].push(bake(o, o.matrixWorld)); o.removeFromParent(); } });
+  const set = [[], []]; [...root.children].forEach((o, i) => { if (o.isMesh && (SHAPES[parts[i].k] || parts[i].k === 'goods')) { set[+!!parts[i].glass].push(bake(o, o.matrixWorld)); o.removeFromParent(); } });
   set.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(mergeGeometries(l), MAT[i][+!i]); m.castShadow = !i; m.receiveShadow = true; root.add(m); });
 }
 /** What a walker or a car bumps into: everything between shin and head height, not the crown of a tree. */
@@ -170,7 +174,7 @@ export function template(id) {
     const src = def.drive ? def : library.get(def.parts?.find(p => p.k === 'model' && library.get(p.ref)?.drive)?.ref), zs = wheels.map(w => w.z);
     // Assets made of parts collide part by part, so people can walk in through a door. Low flat boxes are floors to stand on.
     let walls = [], floors = [], rooms = []; const each = def.parts ? root.children : [root];
-    if (def.solid !== false) walls = each.map(footprint).filter(Boolean);
+    if (def.solid !== false) walls = each.filter((_, i) => def.parts?.[i].k !== 'goods').map(footprint).filter(Boolean);
     if (def.parts) each.forEach((o, i) => { const p = def.parts[i], b = new THREE.Box3().setFromObject(o), r = [b.min.x, b.max.x, b.min.z, b.max.z, b.min.y, b.max.y]; if (p.k === 'box' && !p.r[0] && !p.r[2] && !(p.r[1] % 90) && b.max.y <= .3 && b.max.x - b.min.x > .3 && b.max.z - b.min.z > .3) floors.push(r); else if (SHAPES[p.k] && !p.glass && b.max.y > 2 && b.max.x - b.min.x + b.max.z - b.min.z > 2) rooms.push(r); });
     if (def.parts) { joinShapes(root, def.parts); root.updateMatrixWorld(true); }
     const foot = walls.length ? [0, 1, 2, 3].map(i => Math[i % 2 ? 'max' : 'min'](...walls.map(w => w[i]))) : null;
