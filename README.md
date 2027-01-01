@@ -5,6 +5,15 @@ A stylised 3D clone of Gading Serpong generated from OpenStreetMap data.
     npm install
     npm run dev          # http://localhost:5178
 
+## Art style and focus area
+
+The look is a hand-drawn picture book: gouache dabs, coloured-pencil lines, watercolour sky and paper edges, with semi-chibi people who have painted anime faces.
+
+- `src/focus.js` – the small area being polished now. Raise `r` (metres) or move `x`, `z` to open more of the city. Placed objects outside it are hidden but stay in `scene.json`.
+- `src/style.js` – `sketchMaterial` (paint, shade, pencil strokes) and `inkPass` (dabs, lines, sky, paper).
+- `src/chibi.js` – the people. `CAST` at the bottom sets each one's skin, hair, eyes and clothes.
+- `src/plants.js` – trees, grass and flowers.
+
 ## Play
 
 Press **Play**. `W A S D` walk, `Shift` run, `Space` jump, `E` get on or off a vehicle, `V` first person, drag to look, scroll to zoom.
@@ -29,7 +38,7 @@ While `npm run dev` is running, everything is saved to `public/data/scene.json` 
 In a built game there is no server to write files, so changes stay in that browser only.
 Keep Build open in one tab at a time: the last tab to save wins.
 
-Models are by [Polyfork](https://polyfork.dev), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), recoloured and merged at load time; `public/assets/library.json` links each one to its page.
+People and shade trees are drawn by this project (their movements come from the Polyfork rigs). Other models are by [Polyfork](https://polyfork.dev), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), recoloured and merged at load time; `public/assets/library.json` links each one to its page.
 Riding animations are CC0, from Quaternius' Universal Animation Library.
 
 - `src/player.js` – person, vehicles, camera. `src/assets.js` – loading, recolouring, thumbnails. `src/world.js` – placed objects.

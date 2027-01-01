@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { sketchMaterial } from './style.js';
+import { CAST, fitClip, person } from './chibi.js';
+import { leafMaterial, shadeTree } from './plants.js';
 
 const DEV = import.meta.env.DEV, json = async (url, or) => { try { const r = await fetch(url, { cache: 'no-store' }); return r.ok && /json/.test(r.headers.get('content-type')) ? await r.json() : or; } catch { return or; } };
 const post = async (path, data) => { const r = await fetch('/__studio/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }), o = await r.json(); if (!r.ok) throw new Error(o.error); return o; };
@@ -12,7 +14,7 @@ export const save = async (name, list) => DEV ? post('save/' + name, list) : loc
 export const load = async (name, file) => (!DEV && JSON.parse(localStorage.getItem('gs-' + name) || 'null')) || json(file, []);
 
 // Indexed by [see-through][both sides], as each model asks for.
-const MAT = [{ wash: .05, hatch: .12 }, { wash: 0, hatch: 0, transparent: true, opacity: .3, depthWrite: false }].map(o => [THREE.FrontSide, THREE.DoubleSide].map(side => sketchMaterial({ vertexColors: true, side, ...o })));
+const MAT = [{ wash: .13, washScale: .35, hatch: .2 }, { wash: 0, hatch: 0, transparent: true, opacity: .3, depthWrite: false }].map(o => [THREE.FrontSide, THREE.DoubleSide].map(side => sketchMaterial({ vertexColors: true, side, ...o })));
 const kind = m => [+(m.transparent || m.opacity < 1), +(m.side === THREE.DoubleSide)];
 const hex = (r, g, b) => '#' + new THREE.Color(r, g, b).getHexString();
 
@@ -43,8 +45,14 @@ function bake(mesh, m) {
   if (m.determinant() < 0) for (const a of Object.values(out.attributes)) for (let i = 0; i < n; i += 3) for (let c = 0; c < 3; c++) { const t = a.array[i * 3 + 3 + c]; a.array[i * 3 + 3 + c] = a.array[i * 3 + 6 + c]; a.array[i * 3 + 6 + c] = t; }
   return out;
 }
+// Library models that this project draws itself.
+const DRAWN = { 'broad-canopy-shade-tree-e7c4a2': () => { const g = new THREE.Group(), m = new THREE.Mesh(shadeTree(), leafMaterial); m.castShadow = m.receiveShadow = true; g.add(m); return g; } };
+let moves; // one set of movements serves all drawn people
+const movement = () => moves ||= loader.loadAsync('/assets/polyfork/student-in-a-hoodie-7c8223.glb').then(g => g.animations.map(c => fitClip(c, g.scene.getObjectByName('Hips').position.y)));
 function model(id) {
   if (!files.has(id)) { const p = (async () => {
+    if (CAST[id]) { clips.set(id, await movement()); const o = person(id); o.userData = { model: id }; return o; }
+    if (DRAWN[id]) return DRAWN[id]();
     const def = library.get(id), gltf = await loader.loadAsync(`/assets/polyfork/${id}.glb`), root = gltf.scene; root.updateMatrixWorld(true);
     let out = root;
     if (def.rig || def.drive) root.traverse(o => { if (o.isMesh) { const [see, both] = kind(o.material); o.material = MAT[see][both]; o.castShadow = !see; o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; } });
@@ -84,7 +92,7 @@ function sign(p) {
   const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   // A painted board with the lettering on the front and the back.
   const g = new THREE.Group(), face = new THREE.PlaneGeometry(1, 1).translate(0, .5, .502), back = new THREE.PlaneGeometry(1, 1).translate(0, .5, .502).rotateY(Math.PI);
-  g.add(shape(SHAPES.box[1](), p.color), new THREE.Mesh(mergeGeometries([face, back]), sketchMaterial({ map, hatch: .05, wash: .05 }))); return g;
+  g.add(shape(SHAPES.box[1](), p.color), new THREE.Mesh(mergeGeometries([face, back]), sketchMaterial({ map, hatch: .05, wash: .05, sign: true }))); return g;
 }
 export async function buildPart(p) {
   let o;
@@ -138,7 +146,7 @@ let studio; const shots = new Map(); let line = Promise.resolve();
 export const dropShot = id => shots.delete(id);
 export function thumbnail(id) {
   if (!shots.has(id)) { const p = line = line.catch(() => {}).then(async () => {
-    if (!studio) { const r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setSize(168, 168, false); const s = new THREE.Scene(), l = new THREE.DirectionalLight('#ffe9c4', 2.5); l.position.set(-.5, .9, .8); s.add(new THREE.HemisphereLight('#dfeaf0', '#c9ab80', 1.7), l); studio = { r, s, c: new THREE.PerspectiveCamera(28, 1, .05, 500) }; }
+    if (!studio) { const r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setSize(168, 168, false); const s = new THREE.Scene(), l = new THREE.DirectionalLight('#ffe9c4', 2.5); l.position.set(-.5, .9, .8); s.add(new THREE.HemisphereLight('#e6ecff', '#ecd3b4', 1.9), l); studio = { r, s, c: new THREE.PerspectiveCamera(28, 1, .05, 500) }; }
     const { obj, box } = await instance(id), { r, s, c } = studio, m = box.getCenter(new THREE.Vector3()), d = box.getSize(new THREE.Vector3()).length() * 1.9 + .1;
     c.position.set(m.x + d * .55, m.y + d * .4, m.z + d * .75); c.lookAt(m); s.add(obj); r.render(s, c); s.remove(obj); return r.domElement.toDataURL('image/webp', .85);
   }); shots.set(id, p); p.catch(() => shots.delete(id)); }

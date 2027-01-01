@@ -13,7 +13,7 @@ async function ridingClip(name) {
 
 export async function createPlayer({ scene, camera, world, solid, heightAt, keep, keys, cars }) {
   const ride = { car: await ridingClip('driving'), bike: await ridingClip('ride') }, UP = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), q = new THREE.Quaternion();
-  const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 5.5, eye: false, on: null, person: null, near: null };
+  const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 4, eye: false, on: null, person: null, near: null };
   const eyes = new THREE.Vector3(), root = new THREE.Group(); root.visible = false; scene.add(root);
   let body, hips, mixer, acts = {}, now, idle = 0;
 
@@ -68,13 +68,13 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
   // ---------- movement ----------
   const down = (...k) => k.some(c => keys[c]) ? 1 : 0;
   function walk(dt, f, s) {
-    const run = down('ShiftLeft', 'ShiftRight'), go = f || s, want = go ? run ? 6.2 : 2.1 : 0; me.v += (want - me.v) * Math.min(1, dt * 9);
+    const run = down('ShiftLeft', 'ShiftRight'), go = f || s, want = go ? run ? 5.4 : 1.9 : 0; me.v += (want - me.v) * Math.min(1, dt * 9);
     if (go) me.h = turnTo(me.h, Math.atan2(-Math.sin(me.yaw) * f + Math.cos(me.yaw) * s, -Math.cos(me.yaw) * f - Math.sin(me.yaw) * s), dt * 11);
     const dx = Math.sin(me.h) * me.v * dt, dz = Math.cos(me.h) * me.v * dt, stuck = !free(me.x, me.z);
     const ok = (x, z) => { const c = carHit(x, z, .3); return (stuck || free(x, z)) && (!c || Math.hypot(c.x - x, c.z - z) > Math.hypot(c.x - me.x, c.z - me.z)); };
     if (ok(me.x + dx, me.z)) me.x += dx; if (ok(me.x, me.z + dz)) me.z += dz; [me.x, me.z] = keep(me.x, me.z);
     me.floor = world.floorAt(me.x, me.z, me.y); me.vy -= 13 * dt; const y = me.y + me.vy * dt; if (y <= me.floor) { me.vy = 0; me.y = me.y < me.floor ? Math.min(me.floor, me.y + 1.6 * dt) : me.floor; } else me.y = y; // steps are climbed smoothly
-    if (me.v > 3.6) play('Run', me.v / 5.6); else if (me.v > .25) play('Walk', me.v / 1.45); else play('Idle');
+    if (me.v > 3.6) play('Run', me.v / 4.4); else if (me.v > .25) play('Walk', me.v / 1.1); else play('Idle');
     root.position.set(me.x, me.y, me.z); root.rotation.set(0, me.h, 0); me.near = closest();
   }
   function drive(dt, f, s) {
@@ -98,7 +98,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     const f = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), s = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft');
     me.on ? drive(dt, f, s) : walk(dt, f, s); mixer.update(dt);
     // Camera on an arm behind the player, pulled in when a wall is in the way.
-    const top = me.y + (me.on ? me.on.drive.kind === 'bike' ? 1.45 : 1.5 : 1.45), cp = Math.cos(me.pitch), dir = v3.set(-Math.sin(me.yaw) * cp, Math.sin(me.pitch), -Math.cos(me.yaw) * cp); body.visible = !me.eye;
+    const top = me.y + (me.on ? me.on.drive.kind === 'bike' ? 1.3 : 1.5 : 1.12), cp = Math.cos(me.pitch), dir = v3.set(-Math.sin(me.yaw) * cp, Math.sin(me.pitch), -Math.cos(me.yaw) * cp); body.visible = !me.eye;
     if (me.eye) { root.updateWorldMatrix(true, false); body.getObjectByName('Head').getWorldPosition(eyes); camera.position.copy(eyes).addScaledVector(dir, .12); camera.position.y += .1; }
     else { let far = me.dist; for (let d = .5; d <= me.dist; d += .35) { const x = me.x - dir.x * d, z = me.z - dir.z * d, y = top - dir.y * d; if (y < heightAt(x, z) || world.hides(x, y, z)) { far = Math.max(.6, d - .5); break; } } camera.position.set(me.x - dir.x * far, Math.max(me.y + .3, top - dir.y * far), me.z - dir.z * far); }
     camera.rotation.set(me.pitch, me.yaw, 0, 'YXZ');

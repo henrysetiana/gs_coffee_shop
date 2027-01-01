@@ -1,6 +1,7 @@
 // Objects placed on the map: loading, saving and collision. One entry: { a: asset id, x, y, z, r: degrees, s: scale }.
 import * as THREE from 'three';
 import { instance, library, load, save } from './assets.js';
+import { inFocus } from './focus.js';
 
 const round = v => Math.round(v * 1000) / 1000;
 export async function createWorld(scene) {
@@ -10,6 +11,7 @@ export async function createWorld(scene) {
     const c = Math.cos(o.rotation.y), n = Math.sin(o.rotation.y), lx = (dx * c - dz * n) / s, lz = (dx * n + dz * c) / s, q = r / s;
     return it[list].filter(f => lx > f[0] - q && lx < f[1] + q && lz > f[2] - q && lz < f[3] + q);
   }
+  const near = d => inFocus(d.x, d.z, 12); let away = []; // objects outside the area in focus are not shown, but always kept in the saved scene
   const items = [], root = new THREE.Group(); scene.add(root); let timer, status = () => {};
   const world = {
     items, root, onStatus: f => status = f,
@@ -23,8 +25,8 @@ export async function createWorld(scene) {
     async add(d) { const it = { a: d.a, x: d.x, y: d.y || 0, z: d.z, r: d.r || 0, s: d.s || 1 }; items.push(it); await world.attach(it); return it; },
     remove(it) { it.gone = true; it.obj?.removeFromParent(); const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); },
     refresh: id => Promise.all(items.filter(i => i.a === id).map(world.attach)),
-    data: () => items.map(({ a, x, y, z, r, s }) => ({ a, x: round(x), y: round(y), z: round(z), r: round(r), s: round(s) })),
-    async restore(list) { [...items].forEach(world.remove); await Promise.all(list.map(world.add)); },
+    data: () => [...away, ...items.map(({ a, x, y, z, r, s }) => ({ a, x: round(x), y: round(y), z: round(z), r: round(r), s: round(s) }))],
+    async restore(list) { [...items].forEach(world.remove); away = list.filter(d => !near(d)); await Promise.all(list.filter(near).map(world.add)); },
     save() { clearTimeout(timer); status('Saving…'); timer = setTimeout(async () => { try { await save('scene', world.data()); status('Saved'); } catch (e) { status('Not saved: ' + e.message); } }, 400); },
     /** Is there something solid within r metres of this point? */
     solid: (x, z, r = 0, skip) => items.find(it => it !== skip && it.obj?.position.y < 1.5 && within(it, 'walls', x, z, r)?.length),
@@ -36,6 +38,6 @@ export async function createWorld(scene) {
     covers: (x, z) => items.some(it => within(it, 'floors', x, z, .5)?.length || it.foot && it.rooms?.length && within(it, 'rooms', x, z)?.length),
     update(dt, cam) { for (const it of items) if (it.mixers?.length && it.obj.position.distanceToSquared(cam) < 8100) it.mixers.forEach(m => m.update(dt)); },
   };
-  await Promise.all((await load('scene', '/data/scene.json')).filter(d => d && typeof d.a === 'string' && [d.x, d.z].every(Number.isFinite)).map(world.add));
+  await world.restore((await load('scene', '/data/scene.json')).filter(d => d && typeof d.a === 'string' && [d.x, d.z].every(Number.isFinite)));
   return world;
 }

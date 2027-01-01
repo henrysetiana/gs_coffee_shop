@@ -1,9 +1,13 @@
 // The hand-drawn look: facades, roofs, watercolour wash and hatching are drawn in shaders, no textures.
 import * as THREE from 'three';
 
-const steps = new THREE.DataTexture(new Uint8Array([95, 150, 215, 255]), 4, 1, THREE.RedFormat);
+const steps = new THREE.DataTexture(new Uint8Array([120, 172, 228, 255]), 4, 1, THREE.RedFormat);
 steps.minFilter = steps.magFilter = THREE.LinearFilter; steps.needsUpdate = true;
 
+/** Shared by everything that moves: seconds since the start. */
+export const TIME = { value: 0 };
+/** 1 while the game view is drawn: people, plants and signs then mark themselves in the alpha channel for inkPass. 0 for thumbnails and the workshop. */
+export const MASK = { value: 0 };
 export const NOISE = /* glsl */`
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
@@ -74,63 +78,90 @@ vec3 facade(vec3 base,vec2 uv,vec4 w,vec3 wp){
   return c;
 }`;
 
-/** Toon-shaded material with watercolour pigment and ink hatching in the shade. */
-export function sketchMaterial({ facade = false, wash = .16, washScale = .12, hatch = .24, ...params } = {}) {
+/** Painted material: soft toon light, watercolour pigment, violet shade and coloured-pencil strokes.
+ *  figure = people (kept crisp, thin lines), leaf = plants (few lines), sway = moves in the wind, soft = faces (almost no shading). */
+export function sketchMaterial({ facade = false, wash = .16, washScale = .12, hatch = .2, figure = false, leaf = false, sign = false, soft = false, sway = 0, ...params } = {}) {
   const m = new THREE.MeshToonMaterial({ gradientMap: steps, ...params });
   m.onBeforeCompile = s => {
-    s.vertexShader = (facade ? 'attribute vec4 aWall; attribute vec2 aUv; varying vec4 vWall; varying vec2 vF;' : '') + 'varying vec3 vWP;\n' + s.vertexShader
+    s.uniforms.uTime = TIME; s.uniforms.uMask = MASK;
+    s.vertexShader = (facade ? 'attribute vec4 aWall; attribute vec2 aUv; varying vec4 vWall; varying vec2 vF;' : '') + 'varying vec3 vWP; uniform float uTime;\n' + s.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${sway ? `{ vec3 o=position;
+        #ifdef USE_INSTANCING
+        o=(instanceMatrix*vec4(position,1.)).xyz;
+        #endif
+        transformed.xz+=vec2(sin(uTime*1.5+o.x*.7+o.z*.4),cos(uTime*1.2+o.z*.8))*position.y*${sway.toFixed(3)}; }` : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 wq=vec4(transformed,1.);
         #ifdef USE_INSTANCING
         wq=instanceMatrix*wq;
         #endif
         vWP=(modelMatrix*wq).xyz; ${facade ? 'vWall=aWall; vF=aUv;' : ''}`);
-    s.fragmentShader = (facade ? 'varying vec4 vWall; varying vec2 vF;' : '') + 'varying vec3 vWP;\n' + NOISE + (facade ? FACADE : '') + '\n' + s.fragmentShader
+    s.fragmentShader = (facade ? 'varying vec4 vWall; varying vec2 vF;' : '') + 'varying vec3 vWP; uniform float uMask;\n' + NOISE + (facade ? FACADE : '') + '\n' + s.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${facade ? 'diffuseColor.rgb=facade(diffuseColor.rgb,vF,vWall,vWP);' : ''}
-        { vec2 q=vWP.xz+vWP.y*vec2(.7,.45); float pg=fbm(q*${washScale.toFixed(3)}); float edge=smoothstep(.05,0.,abs(pg-.5));
-          diffuseColor.rgb*=1.+(pg-.5)*${(wash * 2).toFixed(3)}-edge*${(wash * .25).toFixed(3)}; }`)
+        ${wash ? `{ vec2 q=vWP.xz+vWP.y*vec2(.7,.45); float pg=fbm(q*${washScale.toFixed(3)}), run=fbm(vec2(q.x*1.9+q.y*1.3,vWP.y*.35+q.y*.4)); // washes, and streaks that ran down the page
+          float edge=smoothstep(.045,0.,abs(pg-.5)); float k=(pg-.5)*${(wash * 2.2).toFixed(3)}+(run-.5)*${(wash * 1.3).toFixed(3)}-edge*${(wash * .3).toFixed(3)};
+          diffuseColor.rgb*=1.+k; diffuseColor.rgb+=vec3(.05,0.,-.06)*k*diffuseColor.rgb*4.; }` : ''}`)
       .replace('#include <opaque_fragment>', `
-        { float lum=dot(outgoingLight,vec3(.33))/max(dot(diffuseColor.rgb,vec3(.33)),.02);
-          float q=dot(vWP,vec3(1.,1.25,.8))*(vViewPosition.z<45.?6.:2.1)+vn(vWP.xz*.9)*1.1; float fq=fwidth(q);
-          float ht=(1.-smoothstep(.1,.1+fq*1.4+.03,abs(fract(q)-.5)))*(1.-smoothstep(.15,.55,fq));
-          outgoingLight*=1.-ht*${hatch.toFixed(3)}*(1.-smoothstep(.5,.85,lum)); }
-        #include <opaque_fragment>`);
+        { float lum=dot(outgoingLight,vec3(.33))/max(dot(diffuseColor.rgb,vec3(.33)),.02), dark=1.-smoothstep(.5,.95,lum);
+          ${soft ? 'outgoingLight=mix(outgoingLight,diffuseColor.rgb*1.06,.72); dark*=.35;' : ''}
+          outgoingLight*=mix(vec3(1.03,1.,.95),vec3(.9,.9,1.16),dark);
+          ${hatch ? `float q=dot(vWP,vec3(1.,1.25,.8))*(vViewPosition.z<14.?17.:vViewPosition.z<45.?8.:2.4), al=dot(vWP,vec3(.6,-.9,.9)); q+=vn(vWP.xz*.8+vWP.y)*1.6; float fq=fwidth(q);
+          float ht=(1.-smoothstep(.16,.16+fq*1.3+.05,abs(fract(q)-.5)))*smoothstep(.3,.6,vn(vec2(floor(q)*3.7,al*1.6)))*(1.-smoothstep(.2,.6,fq));
+          outgoingLight*=1.-ht*dark*${hatch.toFixed(3)}*vec3(1.35,1.2,.6);` : ''} }
+        #include <opaque_fragment>
+        ${figure ? 'gl_FragColor.a=1.-.5*uMask;' : leaf ? 'gl_FragColor.a=1.-.25*uMask;' : sign ? 'gl_FragColor.a=1.-.38*uMask;' : ''}`);
   };
-  m.customProgramCacheKey = () => `sketch${facade}|${wash}|${washScale}|${hatch}`;
+  m.customProgramCacheKey = () => `sketch${facade}|${wash}|${washScale}|${hatch}|${figure}|${leaf}|${sign}|${soft}|${sway}`;
   return m;
 }
 
-/** Final pass: ink outlines from depth, painted sky, haze and paper grain. */
+/** Final pass: turns the render into a painting. Brush dabs (Kuwahara filter), coloured-pencil lines from depth, watercolour sky, pigment and paper. */
 export function inkPass() {
   return new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 1 }, iPV: { value: new THREE.Matrix4() }, cam: { value: new THREE.Vector3() }, haze: { value: 4500 }, px: { value: 1 } },
+    uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 1 }, iPV: { value: new THREE.Matrix4() }, cam: { value: new THREE.Vector3() }, haze: { value: 4500 }, px: { value: 1 }, uTime: TIME, boil: { value: 1 }, frame: { value: 0 } },
     vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }',
     fragmentShader: NOISE + /* glsl */`
-    varying vec2 v; uniform sampler2D tC,tD; uniform vec2 res; uniform float near,far,haze,px; uniform mat4 iPV; uniform vec3 cam;
+    varying vec2 v; uniform sampler2D tC,tD; uniform vec2 res; uniform float near,far,haze,px,uTime,boil,frame; uniform mat4 iPV; uniform vec3 cam;
     float iz(vec2 p){ float d=texture2D(tD,p).x; return (far-d*(far-near))/(far*near); } // 1/z: affine on planes, so its 2nd difference is zero except at creases
+    float edge(vec2 p,float w){ p=(floor(p*res)+.5)/res; float c=iz(p); vec2 ox=vec2(w/res.x,0.),oy=vec2(0.,w/res.y); return max(abs(iz(p+ox)+iz(p-ox)-2.*c),abs(iz(p+oy)+iz(p-oy)-2.*c))/c; }
+    /** Smooth flat dabs with crisp borders, like gouache. */
+    vec3 dabs(vec2 p){
+      vec3 m[4]; vec3 s[4]; for(int i=0;i<4;i++){ m[i]=vec3(0.); s[i]=vec3(0.); } vec2 t=px/res;
+      for(int y=-4;y<=4;y++) for(int x=-4;x<=4;x++){ vec3 c=sqrt(clamp(texture2D(tC,p+vec2(float(x),float(y))*t).rgb,0.,1.)), q=c*c;
+        if(x<=0&&y<=0){m[0]+=c;s[0]+=q;} if(x>=0&&y<=0){m[1]+=c;s[1]+=q;} if(x>=0&&y>=0){m[2]+=c;s[2]+=q;} if(x<=0&&y>=0){m[3]+=c;s[3]+=q;} }
+      vec3 o=vec3(0.); float W=0.; for(int i=0;i<4;i++){ vec3 a=m[i]/25.; float r=dot(abs(s[i]/25.-a*a),vec3(1.)); float w=1./(1e-7+r*r*r); o+=a*w; W+=w; } o/=W; return o*o; }
+    vec3 sky(vec3 rd){
+      float h=rd.y; vec3 c=mix(vec3(.80,.90,.90),vec3(.20,.50,.80),smoothstep(-.02,.55,h)); c=mix(c,vec3(1.,.86,.70),smoothstep(.2,.0,h)*.45);
+      vec2 q=rd.xz/(max(h,0.)+.22); c*=.95+.13*fbm(q*3.+4.);
+      if(h>0.){ q+=uTime*.002; float n=fbm(q*1.15+2.)+.28*fbm(q*4.2)-.05, cl=smoothstep(.56,.63,n); float lit=clamp((n-(fbm((q+vec2(-.16,.12))*1.15+2.)+.28*fbm((q+vec2(-.16,.12))*4.2)-.05))*3.4+.6,0.,1.);
+        vec3 cc=mix(vec3(.62,.68,.84),vec3(1.,.97,.9),smoothstep(.15,.75,lit)); c=mix(c,cc,cl*smoothstep(.0,.1,h)); c=mix(c,vec3(.42,.52,.74),smoothstep(.016,0.,abs(n-.575))*.3*smoothstep(.02,.14,h)); }
+      // Far-away tree lines and roofs, washed in with a big brush.
+      float az=atan(rd.z,rd.x)*9.; for(int i=0;i<2;i++){ float k=float(i), H=mix(.062,.034,k)*(.55+.9*fbm(vec2(az*(1.+k*1.3)+k*31.,1.))+.25*vn(vec2(az*9.,k))); c=mix(c,mix(vec3(.55,.72,.74),vec3(.47,.66,.54),k)*(.92+.2*fbm(vec2(az*3.,h*60.))),smoothstep(H+.003,H-.003,h)*mix(.55,.8,k)); }
+      return c; }
     void main(){
-      vec2 t=px/res, g=v*res/px;
-      vec2 wob=(vec2(vn(g*.045),vn(g*.045+40.))-.5)*2.6*t;
-      // Whole-pixel samples: uneven spacing would draw false creases on distant ground.
-      vec2 p=(floor((v+wob)*res)+.5)/res; float c=iz(p), e=0.;
-      float w=max(1.,floor(px+.5));
-      vec2 ox=vec2(w/res.x,0.), oy=vec2(0.,w/res.y);
-      e=max(abs(iz(p+ox)+iz(p-ox)-2.*c),abs(iz(p+oy)+iz(p-oy)-2.*c))/c;
-      float z=1./c;
-      float ink=smoothstep(.006,.03,e)*mix(1.,.3,smoothstep(150.,2200.,z));
-      ink*=.72+.4*vn(g*.09);
-      vec3 col=texture2D(tC,v+wob*.35).rgb;
+      vec2 t=px/res, g=v*res/px; float beat=floor(uTime*3.)*boil;
+      vec2 w1=(vec2(vn(g*.05+beat*7.3),vn(g*.05+40.+beat*3.1))-.5)*t, w2=(vec2(vn(g*.035+90.+beat*5.7),vn(g*.035+140.))-.5)*t;
+      vec4 raw=texture2D(tC,v); float leaf=smoothstep(.12,.0,abs(raw.a-.75)), sgn=smoothstep(.05,.0,abs(raw.a-.62)), fig=smoothstep(.8,.5,raw.a)*(1.-leaf)*(1.-sgn);
+      vec2 j=(vec2(vn(g*.11),vn(g*.11+60.))-.5)*t*2.6; vec3 col=mix(dabs(v+j),raw.rgb,max(fig,sgn));
+      float dRaw=texture2D(tD,v).x, z=1./iz(v), paper=vn(g*.85)*.5+vn(g*.36)*.5;
+      // Two passes of a soft pencil that never quite follow each other.
+      float pen=mix(mix(1.,.5,leaf),.0,fig), far1=mix(1.,.5,smoothstep(50.,300.,z))*mix(1.,.25,leaf*smoothstep(15.,70.,z));
+      float zn=1./max(max(iz(v+t*vec2(3.,0.)),iz(v-t*vec2(3.,0.))),max(iz(v+t*vec2(0.,3.)),iz(v-t*vec2(0.,3.)))); // nearest thing around: no line where land meets sky
+      float a=smoothstep(.0045,.02,edge(v+w1*2.4,max(1.,floor(px+.5)))), b=smoothstep(.007,.04,edge(v+w2*7.+t*1.1,max(1.,floor(px+.5))))*.7;
+      float ink=max(a*(.72+.5*vn(g*.07)),b*vn(g*.05+9.))*far1*pen; ink*=.62+.55*smoothstep(.2,.6,paper);
       vec4 f=iPV*vec4(v*2.-1.,1.,1.); vec3 rd=normalize(f.xyz/f.w-cam);
-      vec3 sky=mix(vec3(.93,.84,.66),vec3(.36,.66,.78),smoothstep(-.02,.42,rd.y));
-      if(rd.y>.01){ vec2 q=rd.xz/(rd.y+.12)*1.5; float n=fbm(q*1.4); float cl=smoothstep(.5,.56,n); sky=mix(sky,mix(vec3(.82,.83,.8),vec3(1.,.97,.9),smoothstep(.5,.68,n)),cl*smoothstep(.01,.12,rd.y)); sky=mix(sky,vec3(.2,.2,.22),smoothstep(.012,.0,abs(n-.51))*.28*smoothstep(.04,.16,rd.y)); }
-      float dRaw=texture2D(tD,v).x;
-      if(dRaw>=.999999) col=sky; else { float hz=1.-exp(-pow(1./iz(v)/haze,1.6)); col=mix(col,vec3(.86,.82,.7),hz*.85); ink*=1.-hz; }
-      col=mix(col,vec3(.075,.05,.04),clamp(ink,0.,.92));
-      float grain=vn(g*.9)*.5+vn(g*.37)*.5; col*=.95+.1*grain;
-      float l=dot(col,vec3(.3,.59,.11)); col=mix(vec3(l),col,1.12);
-      col*=1.-.16*pow(length(v-.5)*1.3,3.);
+      if(dRaw>=.999999&&raw.a>.9) col=sky(normalize(rd+vec3(w1.x,w1.y,0.)*2.)); else { float hz=1.-exp(-pow(z/haze,1.7)); col=mix(col,vec3(.80,.89,.80),hz*.9); }
+      ink*=exp(-pow(min(z,zn)/haze,1.7));
+      col=clamp(col,0.,1.); vec3 pencil=col*col*.16+vec3(.045,.025,.06); col=mix(col,pencil,clamp(ink,0.,.88));
+      // Pigment: denser where the wash pooled and where the paper is rough.
+      float d=1.+.55*(fbm(g*.011)-.5)+.42*(paper-.5)*(1.-.6*fig); col=clamp(col-(col-col*col)*(d-1.),0.,1.);
+      float l=dot(col,vec3(.3,.59,.11)); col=mix(vec3(l),col,1.16); col=mix(col,vec3(1.,.95,.86),.035); col*=.965+.07*paper;
+      // Unpainted paper around the edge of the page.
+      vec2 e=min(v,1.-v)*res/px; float m=min(e.x,e.y)+16.*(fbm(g*.022)-.5)+7.*(vn(g*.16)-.5), pg=smoothstep(3.,9.,m-13.*frame+6.); vec3 sheet=vec3(.93,.88,.78)*(.95+.09*paper);
+      col=mix(sheet,col*mix(.86,1.,smoothstep(8.,22.,m-13.*frame+6.)),mix(1.,pg,frame));
       gl_FragColor=vec4(max(col,0.),1.);
       #include <colorspace_fragment>
     }`

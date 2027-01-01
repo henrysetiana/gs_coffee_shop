@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { buildCity, pts } from './city.js';
 import { traffic } from './traffic.js';
-import { inkPass } from './style.js';
-import { library, loadLibrary } from './assets.js';
+import { inkPass, MASK, TIME } from './style.js';
+import { blink } from './chibi.js';
+import { crop, FOCUS } from './focus.js';
+import { meadow } from './plants.js';
+import { instance, library, loadLibrary } from './assets.js';
 import { createWorld } from './world.js';
 import { createPlayer } from './player.js';
 import { createBuilder } from './build.js';
@@ -11,21 +14,21 @@ import { createBuilder } from './build.js';
 const $ = id => document.getElementById(id);
 const res = await fetch('/data/map.json');
 if (!res.ok) { $('load').textContent = 'Map data missing – run: npm run map:fetch, then npm run map:build'; throw new Error('map.json missing'); }
-const map = await res.json();
+const map = crop(await res.json());
 await new Promise(r => setTimeout(r, 30));
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 const PR = Math.min(devicePixelRatio, 1.5); renderer.setPixelRatio(PR);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-document.body.prepend(renderer.domElement);
+document.body.prepend(renderer.domElement); renderer.setClearColor('#cfe3e6', 1);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, 1, 9000);
-scene.add(new THREE.HemisphereLight('#dfeaf0', '#c9ab80', 1.55));
-const sun = new THREE.DirectionalLight('#ffe9c4', 2.5), SUN = new THREE.Vector3(-.55, .8, .45).normalize();
+scene.add(new THREE.HemisphereLight('#e2e9ff', '#ecd2b0', 1.75));
+const sun = new THREE.DirectionalLight('#ffeed0', 2.45), SUN = new THREE.Vector3(-.55, .8, .45).normalize();
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0006; sun.shadow.normalBias = .25; scene.add(sun, sun.target);
 const lamp = new THREE.PointLight('#ffd9a0', 0, 16, 1.2); scene.add(lamp); // room light, on while the player is indoors
 
 const city = buildCity(map, scene);
-const street = traffic(map, scene, 200);
+const street = traffic(map, scene, 9);
 await loadLibrary();
 const world = await createWorld(scene);
 const clearTrees = () => city.clearTrees(world.covers); clearTrees();
@@ -33,7 +36,7 @@ const clearTrees = () => city.clearTrees(world.covers); clearTrees();
 // ---------- render target + ink pass ----------
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }); rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
 const ink = inkPass(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ink), qs = new THREE.Scene(), qc = new THREE.Camera(); quad.frustumCulled = false; qs.add(quad);
-ink.uniforms.tC.value = rt.texture; ink.uniforms.tD.value = rt.depthTexture; ink.uniforms.px.value = PR;
+ink.uniforms.tC.value = rt.texture; ink.uniforms.tD.value = rt.depthTexture; ink.uniforms.px.value = PR; ink.uniforms.boil.value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h); rt.setSize(w * PR, h * PR); ink.uniforms.res.value.set(w * PR, h * PR); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
@@ -46,6 +49,10 @@ const contains = (p, x, z) => hit(x, z) === p, solid = (x, z) => !!hit(x, z);
 function inSight(l) { const { x, z } = camera.position, D = Math.hypot(l.x - x, l.z - z); for (let s = 2; s < D; s += 3) { const p = hit(x + (l.x - x) * s / D, z + (l.z - z) * s / D); if (p) return contains(p, l.x, l.z); } return true; }
 const blocked = (x, z, r = .5) => solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r);
 function nearestStreet(x, z) { let best = [x, z], d = 1e9; for (const r of map.roads) if (r.k === 0) for (let i = 0; i < r.p.length; i += 2) { const X = r.p[i] / 10, Z = r.p[i + 1] / 10, D = Math.hypot(X - x, Z - z); if (D < d && !blocked(X, Z)) { d = D; best = [X, Z]; } } return best; }
+
+// Grass and flowers, except on roads, paving and buildings.
+const paved = map.areas.filter(a => /paved|water|pool|pitch|dirt|play/.test(a.k)).map(a => pts(a.p)), segs = map.roads.flatMap(r => { const p = pts(r.p); return p.slice(1).map((b, i) => [p[i], b, r.w / 2 + (r.k === 0 ? 2.7 : .5)]); });
+const onRoad = (x, z) => segs.some(([a, b, w]) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) < w; });
 
 // ---------- places ----------
 const within = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > z) !== (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; };
@@ -61,9 +68,11 @@ const cafes = map.pois.map(p => ({ n: '☕ ' + p.n, x: p.x, z: p.z, y: 9, cafe: 
 const labels = [...places, ...cafes].map(p => { const el = document.createElement('div'); el.className = 'lb' + (p.cafe ? ' cafe' : ''); el.textContent = p.n; $('labels').append(el); return { ...p, el }; });
 $('go').innerHTML = '<option value="">Go to…</option>'; places.forEach((p, i) => $('go').add(new Option(p.n, i)));
 
+meadow(scene, FOCUS, (x, z) => !solid(x, z) && !onRoad(x, z) && !paved.some(p => within(p, x, z)) && !world.covers(x, z));
+
 // ---------- cameras ----------
-const orbit = new MapControls(camera, renderer.domElement); Object.assign(orbit, { enableDamping: true, dampingFactor: .08, maxPolarAngle: 1.5, minDistance: 15, maxDistance: 4200, zoomToCursor: true });
-let walking = false; const keys = {}, keep = (x, z) => { const k = Math.min(1, (map.radius - 3) / (Math.hypot(x, z) || 1)); return [x * k, z * k]; };
+const orbit = new MapControls(camera, renderer.domElement); Object.assign(orbit, { enableDamping: true, dampingFactor: .08, maxPolarAngle: 1.5, minDistance: 15, maxDistance: 330, zoomToCursor: true });
+let walking = false; const keys = {}, keep = (x, z) => { const X = x - map.cx, Z = z - map.cz, k = Math.min(1, (map.radius - 8) / (Math.hypot(X, Z) || 1)); return [map.cx + X * k, map.cz + Z * k]; };
 function look(x, z, dist = 330, from = [-.45, .8]) { orbit.target.set(x, 0, z); camera.position.set(x + dist * from[0], dist * .6, z + dist * from[1]); orbit.update(); }
 const me = await createPlayer({ scene, camera, world, solid, heightAt: (x, z) => hit(x, z)?.h || 0, keep, keys, cars: street.cars });
 const MAP_HELP = 'Drag to move · right-drag to turn · scroll to zoom';
@@ -95,7 +104,7 @@ renderer.domElement.addEventListener('wheel', e => { if (walking) me.zoom(e.delt
 
 function step(dt) {
   if (walking) {
-    me.update(dt); hud(); lamp.position.set(me.x, me.y + 2.7, me.z); lamp.intensity += ((world.hides(me.x, me.y + 4.6, me.z) ? 6 : 0) - lamp.intensity) * Math.min(1, dt * 5);
+    me.update(dt); hud(); lamp.position.set(me.x, me.y + 2.7, me.z); lamp.intensity += ((world.hides(me.x, me.y + 4.6, me.z) ? 3.6 : 0) - lamp.intensity) * Math.min(1, dt * 5);
   } else { lamp.intensity = 0; orbit.update(); const t = orbit.target, [kx, kz] = keep(t.x, t.z), cx = kx - t.x, cz = kz - t.z; t.x += cx; t.z += cz; t.y = 0; camera.position.x += cx; camera.position.z += cz; camera.position.y = Math.max(4, camera.position.y); }
   const alt = camera.position.y; camera.near = walking ? .2 : Math.max(1, alt * .06); camera.far = walking ? 4000 : 9000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   // Shadow box follows the view, snapped to texels so edges do not crawl.
@@ -110,12 +119,12 @@ function drawLabels() {
   for (const l of labels) { const d = Math.hypot(l.x - camera.position.x, l.y - camera.position.y, l.z - camera.position.z); v3.set(l.x, walking ? Math.min(l.y, 14) : l.y, l.z).project(camera); const X = (v3.x + 1) / 2 * innerWidth, Y = (1 - v3.y) / 2 * innerHeight; const w = l.w ||= l.el.offsetWidth; let ok = v3.z < 1 && v3.z > -1 && d < (l.cafe ? max * .55 : max) && (!walking || inSight(l)) && !used.some(u => Math.abs(u[0] - X) < (u[2] + w) / 2 + 4 && Math.abs(u[1] - Y) < 28); if (ok) used.push([X, Y, w]); l.el.style.visibility = ok ? '' : 'hidden'; if (ok) l.el.style.transform = `translate(${X - w / 2}px,${Y - 26}px)`; }
 }
 function render() {
-  const u = ink.uniforms; u.near.value = camera.near; u.far.value = camera.far; u.haze.value = walking ? 900 : 5200 + camera.position.y * 1.6; u.cam.value.copy(camera.position); u.iPV.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert();
-  renderer.setRenderTarget(rt); renderer.render(scene, camera); stats = { ...renderer.info.render }; renderer.setRenderTarget(null); renderer.render(qs, qc); drawLabels();
+  const u = ink.uniforms; u.near.value = camera.near; u.far.value = camera.far; u.haze.value = walking ? 210 : 420 + camera.position.y * 3; u.frame.value = walking ? .55 : 1; u.cam.value.copy(camera.position); u.iPV.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert();
+  renderer.setRenderTarget(rt); MASK.value = 1; renderer.render(scene, camera); MASK.value = 0; stats = { ...renderer.info.render }; renderer.setRenderTarget(null); renderer.render(qs, qc); drawLabels();
 }
 let stats = {}, last = performance.now();
 const start = places[0] || { x: 0, z: 0 }; look(start.x, start.z, start.dist || 380, start.from); $('help').textContent = MAP_HELP;
 $('labels').style.cssText = ''; document.head.append(Object.assign(document.createElement('style'), { textContent: '#labels[hidden]{display:none}' }));
-renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - last) / 1000); last = t; step(Math.max(0, dt)); render(); });
+renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - last) / 1000); last = t; TIME.value = t / 1000; blink(t / 1000); step(Math.max(0, dt)); render(); });
 $('load').remove();
-if (import.meta.env.DEV) window.game = { look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, build, library, cars: street.cars, nearestStreet, step };
+if (import.meta.env.DEV) window.game = { look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, build, library, instance, TIME, cars: street.cars, nearestStreet, step };

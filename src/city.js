@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sketchMaterial } from './style.js';
+import { leafMaterial, roundTree, tallTree } from './plants.js';
 
 const CELL = 400, key = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 const lin = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
@@ -93,7 +94,7 @@ function signMesh(list) {
     for (const [q, u, v] of [[b, u0, v0], [a, u1, v0], [d, u1, v1], [b, u0, v0], [d, u1, v1], [c, u0, v1]]) { P.push(...q); N.push(n[0], 0, n[1]); U.push(u, v); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-  const m = new THREE.Mesh(g, sketchMaterial({ map, side: THREE.DoubleSide, hatch: .1 })); m.receiveShadow = true; return m;
+  const m = new THREE.Mesh(g, sketchMaterial({ map, side: THREE.DoubleSide, hatch: .1, sign: true })); m.receiveShadow = true; return m;
 }
 
 /** Minimum-area bounding rectangle: centre, half sizes, long axis. */
@@ -167,10 +168,10 @@ function ribbon(P, p, w) {
 /** Ground is painted in layers (no depth test), so overlapping roads can never flicker. */
 function buildGround(map, scene) {
   // Blank paper all around, with the city drawn on a disc in the middle.
-  const F = 9000, disc = r => { const P = []; for (let i = 0; i < 128; i++) { const a = i / 64 * Math.PI, b = (i + 1) / 64 * Math.PI; P.push(0, 0, 0, Math.cos(a) * r, 0, Math.sin(a) * r, Math.cos(b) * r, 0, Math.sin(b) * r); } return P; };
-  scene.add(flatMesh([-F, 0, -F, -F, 0, F, F, 0, F, -F, 0, -F, F, 0, F, F, 0, -F], '#e6dabd', -102, { depthTest: true, depthWrite: true, wash: .12, washScale: .01 }));
-  scene.add(flatMesh(disc(map.radius + 9), '#3b332b', -101), flatMesh(disc(map.radius + 5), '#bcbf8e', -100, { wash: .3, washScale: .025 }));
-  const COL = { paved: '#d6cbb2', dirt: '#cfb184', farm: '#bfc17a', grass: '#a9bf73', park: '#94b765', golf: '#8fb562', wood: '#7ba058', fairway: '#a8c96f', green: '#bcd884', sand: '#eedfb0', pitch: '#7fb07a', play: '#e0b27c', water: '#6fb0b5', pool: '#77cfd6' };
+  const F = 9000, disc = r => { const P = []; const X = map.cx || 0, Z = map.cz || 0, at = i => { i %= 256; const a = i / 128 * Math.PI, q = r + 5 * Math.sin(a * 7 + r) + 3 * Math.sin(a * 17 + r * 2) + 2.2 * (rand(i + r) - .5); return [X + Math.cos(a) * q, Z + Math.sin(a) * q]; }; for (let i = 0; i < 256; i++) { const [a, b] = at(i), [c, d] = at(i + 1); P.push(X, 0, Z, a, 0, b, c, 0, d); } return P; }; // ragged, like the edge of a wash
+  scene.add(flatMesh([-F, 0, -F, -F, 0, F, F, 0, F, -F, 0, -F, F, 0, F, F, 0, -F], '#dfe3c0', -102, { depthTest: true, depthWrite: true, wash: .12, washScale: .01 }));
+  scene.add(flatMesh(disc(map.radius + 34), '#d3dfae', -101.5), flatMesh(disc(map.radius + 21), '#c3d797', -101), flatMesh(disc(map.radius + 9), '#b0cf80', -100, { wash: .34, washScale: .05 }));
+  const COL = { paved: '#e6d8bb', dirt: '#cfb184', farm: '#bfc17a', grass: '#a6cc74', park: '#93c266', golf: '#8fb562', wood: '#7fb060', fairway: '#a8c96f', green: '#bcd884', sand: '#eedfb0', pitch: '#7fb07a', play: '#e0b27c', water: '#6fb0b5', pool: '#77cfd6' };
   const by = {}; const line = {};
   map.areas.forEach(a => {
     const p = pts(a.p), P = by[a.k] ||= []; for (const t of THREE.ShapeUtils.triangulateShape(p.map(q => new THREE.Vector2(...q)), [])) for (const i of t) P.push(p[i][0], 0, p[i][1]);
@@ -191,7 +192,7 @@ function buildGround(map, scene) {
       for (let s = off; s + 3 < D; s += 8) for (let q = 1; q < lanes; q++) { const o = (q / lanes - .5) * r.w, A = [a[0] + ux * s - uz * o, a[1] + uz * s + ux * o], h = .09; const e = [A[0] + ux * 3, A[1] + uz * 3], nx = -uz * h, nz = ux * h; L.dash.push(A[0] + nx, 0, A[1] + nz, e[0] + nx, 0, e[1] + nz, e[0] - nx, 0, e[1] - nz, A[0] + nx, 0, A[1] + nz, e[0] - nx, 0, e[1] - nz, A[0] - nx, 0, A[1] - nz); }
     }
   }
-  [['foot', '#dccaa4'], ['curbInk', '#6d604c'], ['curb', '#d9cbb0'], ['ink', '#3b332b'], ['minor', '#a29a8c'], ['major', '#87827a'], ['dash', '#f6ecd2']].forEach(([k, c], i) => scene.add(flatMesh(L[k], c, -60 + i, { wash: .2, washScale: .16 })));
+  [['foot', '#dccaa4'], ['curbInk', '#6d604c'], ['curb', '#e4d6b9'], ['ink', '#3b332b'], ['minor', '#a9a29a'], ['major', '#8a8683'], ['dash', '#f6ecd2']].forEach(([k, c], i) => scene.add(flatMesh(L[k], c, -60 + i, { wash: .2, washScale: .16 })));
 }
 
 function instanced(scene, geo, mat, items, place, shadow = true) {
@@ -202,18 +203,15 @@ function instanced(scene, geo, mat, items, place, shadow = true) {
 }
 const paint = (g, h) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const c = lin(h), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
 export const parts = (...l) => mergeGeometries(l.map(([g, h]) => paint(g, h)));
-function blob(r, sy, x, y, z, k) { const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const f = 1 + .16 * Math.sin(p.getX(i) * 3.1 + k) * Math.cos(p.getZ(i) * 2.7 + p.getY(i) * 2 + k); p.setXYZ(i, p.getX(i) * f, p.getY(i) * f * sy, p.getZ(i) * f); } const N = g.attributes.normal, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).normalize(); N.setXYZ(i, v.x, v.y, v.z); } return g.translate(x, y, z); }
 
 function buildTrees(map, scene) {
-  const trunk = (r, h, x = 0) => new THREE.CylinderGeometry(r * .7, r, h, 5).translate(x, h / 2, 0);
-  const round = parts([trunk(.22, 2.6), '#7b5a3e'], [blob(1.9, .85, 0, 3.8, 0, 0), '#6f9a48'], [blob(1.25, .85, 1.1, 3.3, .5, 2), '#5f8a42'], [blob(1.15, .8, -.8, 4.7, -.4, 4), '#86ad55']);
-  const tall = parts([trunk(.25, 4), '#7b5a3e'], [blob(1.7, 1.35, 0, 5.6, 0, 1), '#5d8846'], [blob(1.1, 1.1, .5, 7.5, .2, 3), '#74a04f']);
+  const trunk = (r, h) => new THREE.CylinderGeometry(r * .7, r, h, 6).translate(0, h / 2, 0);
   const leaves = []; for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283, g = new THREE.BufferGeometry(), q = (r, y, s) => [Math.cos(a) * r - Math.sin(a) * s, y, Math.sin(a) * r + Math.cos(a) * s]; g.setAttribute('position', new THREE.Float32BufferAttribute([...q(0, 7, 0), ...q(1.3, 7.7, .42), ...q(1.3, 7.7, -.42), ...q(1.3, 7.7, .42), ...q(3, 6.5, 0), ...q(1.3, 7.7, -.42)], 3)); g.computeVertexNormals(); leaves.push([g, i % 2 ? '#7fa848' : '#66923f']); }
   const palm = parts([trunk(.2, 7), '#a08563'], ...leaves);
   const mat = sketchMaterial({ vertexColors: true, side: THREE.DoubleSide, wash: .3, washScale: .3 }), T = [[], [], []];
   for (let i = 0; i < map.trees.length; i += 4) T[map.trees[i + 2]].push([map.trees[i] / 10, 0, map.trees[i + 1] / 10, map.trees[i + 3] / 100]);
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-  return [round, palm, tall].flatMap((g, k) => instanced(scene, g, mat, T[k], (t, m, i, I) => { m.compose(new THREE.Vector3(t[0], 0, t[2]), q.setFromAxisAngle(up, rand(t[0]) * 6.28), new THREE.Vector3(t[3], t[3] * (.85 + rand(t[2]) * .35), t[3])); const v = .86 + rand(t[0] + 3) * .28; I.setColorAt(i, c.setRGB(v * (.95 + rand(t[2] + 1) * .2), v, v * .95)); }));
+  return [roundTree(), palm, tallTree()].flatMap((g, k) => instanced(scene, g, k === 1 ? mat : leafMaterial, T[k], (t, m, i, I) => { m.compose(new THREE.Vector3(t[0], 0, t[2]), q.setFromAxisAngle(up, rand(t[0]) * 6.28), new THREE.Vector3(t[3], t[3] * (.85 + rand(t[2]) * .35), t[3])); const v = .86 + rand(t[0] + 3) * .28; I.setColorAt(i, c.setRGB(v * (.95 + rand(t[2] + 1) * .2), v, v * .95)); }));
 }
 
 export function buildCity(map, scene) {
