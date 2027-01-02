@@ -44,7 +44,7 @@ export function createDrive(roads, random = Math.random) {
   /** Put a resting vehicle on the road: at the start of a route, or anywhere (`s`). */
   function enter(c, r, s = .5) {
     const lane = c.bike ? -1 : random() < .6 ? -1 : 1, e = c.bike ? -.8 : 0, [x, z] = put3(r, s, lane, e); if ([...list.filter(o => o.r), ...left].some(o => hyp(o.x - x, o.z - z) < (!o.r ? 22 : c.bike || o.bike ? 6 : 10))) return false;
-    Object.assign(c, { r, s, u: lane, e, u2: lane, e2: e, x, z, v: Math.min(c.v0 * .8, r.top[Math.floor(s)]), go: 1, think: random(), skip: null, stuck: 0, pass: 0, brake: false, lean: 0, age: 0, seen: [], who: null }); for (let i = 0; i <= s; i++) c.seen[i] = time; c.a = Math.atan2(-r.tx[Math.floor(s)], -r.tz[Math.floor(s)]); return true;
+    Object.assign(c, { r, s, u: lane, e, u2: lane, e2: e, x, z, v: Math.min(c.v0 * .8, r.top[Math.floor(s)]), go: 1, think: random(), skip: null, stuck: 0, pass: 0, brake: false, lean: 0, age: 0, seen: [], who: null }); for (let i = 0; i <= s; i++) c.seen[i] = time; const i = Math.floor(s); c.a = Math.atan2(-r.tx[i], -r.tz[i]); [c.fx, c.fz] = put3(r, s + c.fore, lane, e); c.rx = c.fx - r.tx[i] * (c.fore - c.aft); c.rz = c.fz - r.tz[i] * (c.fore - c.aft); c.du = c.de = c.steer = 0; return true;
   }
   const leave = c => { c.r = null; c.x = c.z = undefined; c.go = 0; };
 
@@ -57,19 +57,20 @@ export function createDrive(roads, random = Math.random) {
       const h0 = H(r, c.s + q.ahead), y = u * h0 + e; side = Math.abs(y - q.y); if (q.same && o.r) side = Math.min(side, Math.abs(y - q.y - (o.u2 - o.u) * h0 - o.e2 + o.e)); // where they are, and where they are moving to
       if (q.same && o.r) for (const k of [6, 12]) side = (y - q.y) * ((u - o.u) * H(r, c.s + q.ahead + k) + e - o.e) < 0 ? 0 : Math.min(side, Math.abs((u - o.u) * H(r, c.s + q.ahead + k) + e - o.e), Math.abs((u - o.u2) * H(r, c.s + q.ahead + k) + e - o.e2));
       if (side > (c.W + o.W) / 2 + (c.bike || o.bike ? .12 : .25)) continue;
-      if (q.first) { const g = q.ahead - (c.L + o.L) / 2; if (g < gap && (o.r || o.you || g > -1)) { /* already alongside something parked: just ride on */ gap = g; v = q.same ? o.v : 0; who = o; } } else if (q.ahead > -(c.L + o.L) / 2 - 1.2 - Math.max(0, o.v - c.v * .7) * 1.6) safe = false; }
+      if (q.first) { const g = q.ahead - (c.L + o.L) / 2; if (g < gap && (o.r || o.you || g > -1)) { /* already alongside something parked: just ride on */ gap = g; v = q.same ? o.v : 0; who = o; } } else if (q.ahead > -(c.L + o.L) / 2 - (o.v < .2 ? .2 : 1.2) - Math.max(0, o.v - c.v * .7) * 1.6) safe = false; }
     return { gap, v, safe, who };
   }
   /** Is anyone beside us on the way across to place (u, e)? */
-  const swept = (c, u, e, near) => near.some(q => { const h = H(c.r, c.s), a = c.u * h + c.e, b = u * h + e, w = (c.W + q.o.W) / 2 + .12, l = (c.L + q.o.L) / 2; return q.y > Math.min(a, b) - w && q.y < Math.max(a, b) + w && q.ahead < l + .8 + c.v * .25 && q.ahead > -l - .8 && !(Math.abs(q.y - a) < w && (q.ahead > l + .3 || q.ahead < -l)); });
+  const swept = (c, u, e, near) => near.some(q => { const h = H(c.r, c.s), a = c.u * h + c.e, b = u * h + e, w = (c.W + q.o.W) / 2 + .12, l = (c.L + q.o.L) / 2; return q.y > Math.min(a, b) - w && q.y < Math.max(a, b) + w && q.ahead < l + .8 + c.v * .25 && q.ahead > -l - (q.o.v < .2 ? .2 : .8) && !(Math.abs(q.y - a) < w && (q.ahead > l + .3 || q.ahead < -l)); });
   /** Last check before rolling on: would the next half metre touch someone in front? Each vehicle is a few circles in a row. */
   const discs = (o, on = 0) => { const n = Math.max(2, Math.round(o.L / o.W)), fx = -Math.sin(o.a), fz = -Math.cos(o.a); return Array.from({ length: n }, (_, i) => { const t = (i / (n - 1) - .5) * (o.L - o.W) + on; return [o.x + fx * t, o.z + fz * t]; }); };
   const gapTo = (A, B) => { let d = 1e9; for (const a of A) for (const b of B) d = Math.min(d, hyp(a[0] - b[0], a[1] - b[1])); return d; };
-  function touches(c, out) { const fx = -Math.sin(c.a), fz = -Math.cos(c.a); return out.find(o => { if (o === c || !o.r || c.skip && (c.skip === o || waits(o, c))) return false; const dx = o.x - c.x, dz = o.z - c.z; if (dx * dx + dz * dz > 20) return false; const ox = -Math.sin(o.a), oz = -Math.cos(o.a); if (fx * ox + fz * oz > .5 ? dx * (fx + ox) + dz * (fz + oz) <= 0 : dx * fx + dz * fz <= 0) return false; const B = discs(o), on = gapTo(discs(c, .25 + c.v * .12), B); return on < (c.W + o.W) / 2 + .03 && on < gapTo(discs(c), B); }); }
+  function touches(c, out) { const fx = -Math.sin(c.a), fz = -Math.cos(c.a); return out.find(o => { if (o === c || o.a === undefined || o.you || c.skip && (c.skip === o || waits(o, c))) return false; const dx = o.x - c.x, dz = o.z - c.z; if (dx * dx + dz * dz > 20) return false; const ox = -Math.sin(o.a), oz = -Math.cos(o.a); if (fx * ox + fz * oz > .5 ? dx * (fx + ox) + dz * (fz + oz) <= 0 : dx * fx + dz * fz <= 0) return false; const B = discs(o), on = gapTo(discs(c, .25 + c.v * .12), B); return on < (c.W + o.W) / 2 + .03 && on < gapTo(discs(c), B); }); }
   const drive = {
     routes, list,
     /** A vehicle: length, width, usual speed, and whether it is a motorcycle. */
-    add(o) { const c = { L: 3.2, W: 1.55, v0: 10, bike: false, v: 0, go: 0, r: null, ...o, id: list.length }; list.push(c); return c; },
+    add(o) { const c = { L: 3.2, W: 1.55, v0: 10, bike: false, v: 0, go: 0, r: null, ...o, id: list.length }; c.fore ??= c.L * .31; c.aft ??= -c.L * .31; // where the axles are, from the middle
+      list.push(c); return c; },
     /** Everyone to where they could be by now (start of the game, or a jump of the clock). */
     fill(hour) { list.forEach(leave); let n = Math.round(Math.min(list.length, busy(hour)) * .9); for (let g = 0; n > 0 && g < 400; g++) { const c = pick(list.filter(c => !c.r), () => 1), r = pick(routes, r => r.weight); if (enter(c, r, 1 + random() * (r.n - 4))) n--; } },
     /** `walkers` = people at or on a crossing, `extra` = other things on the road: { x, z, L, W, v }. */
@@ -92,7 +93,8 @@ export function createDrive(roads, random = Math.random) {
         const want = Math.min(c.v0 * (1 - .22 * rain), r.top[i0]), A = c.bike ? 2.3 : 1.5, B = 2.2, room = c.bike ? .8 : 1.4, T = c.bike ? .75 : 1.05; let acc = A * (1 - (c.v / Math.max(.5, want)) ** 4); c.why = ''; c.who = null;
         const hold = (gap, v, s0 = room) => { const g = Math.max(.12, gap), need = s0 + Math.max(0, c.v * T + c.v * (c.v - v) / (2 * Math.sqrt(A * B))); const a = A * (1 - (c.v / Math.max(.5, want)) ** 4 - (need / g) ** 2); if (a < acc) { acc = a; return true; } return false; };
         const a = look(c, c.u, c.e, near), b = c.u2 !== c.u || c.e2 !== c.e ? look(c, c.u2, c.e2, near) : a; const out2 = Math.abs((c.u2 - c.u) * H(r, c.s)) + Math.abs(c.e2 - c.e) > .01; // stop well behind something left on the road, so there is room to steer around it
-        for (const l of [a, b]) if (l.gap < 60 && hold(l.gap, l.v, l.who && !l.who.r && !l.who.you ? out2 && l === a ? .3 : c.bike ? 2 : 4.2 : room)) { c.why = 'car'; c.who = l.who; }
+        for (const l of [a, b]) if (l.gap < 60 && l.who && !l.who.r && !l.who.you && out2 && l === a && b.who !== l.who && b.gap > 3) { if (l.gap < 14) { acc = Math.min(acc, (Math.max(1.3, (l.gap - 1) * .36) - c.v) * 2); c.who = l.who; } } // steering around it: slowly, and `touches` watches the corners
+          else if (l.gap < 60 && hold(l.gap, l.v, l.who && !l.who.r && !l.who.you ? c.bike ? 3 : 7 : room)) { c.why = 'car'; c.who = l.who; }
         for (const q of r.zebra) { const D = q.i - .8 - c.L / 2 - c.s; if (stop[q.k] && D > -.6 && D < 40 && c.v * c.v / 9 < D + .6 && hold(D + .7, 0, .7)) c.why = 'zebra'; }
         // Meeting another road: first come, first served. `seen` remembers when each vehicle reached each metre of its route.
         if (c.pass > 0) c.pass -= dt; else for (const q of r.clash) { const D = q.i - 1.5 - c.L / 2 - c.s; if (D < -.4 || D > 24 || c.v * c.v / 8 > D + .5) continue;
@@ -100,13 +102,19 @@ export function createDrive(roads, random = Math.random) {
           if (busy1 && hold(D + .5, 0, .5)) { c.why = 'yield'; c.who = busy1; } }
         c.acc = clamp(acc, -6, A);
       }
+      const all = [...out, ...extra];
       for (const c of out) {
-        const r = c.r, bump = touches(c, out); c.v = bump ? Math.max(0, c.v - 14 * dt) : Math.max(0, c.v + c.acc * dt); if (bump) { c.who = bump; c.why = 'car'; c.acc = -6; } c.brake = c.acc < -.7 || c.v < .15; c.go = clamp(c.v / 9, 0, 1.2); c.age += dt;
+        const r = c.r, bump = touches(c, all); c.v = bump ? Math.max(0, c.v - 14 * dt) : Math.max(0, c.v + c.acc * dt); if (bump && !bump.r && c.stuck > 3) { c.skip = bump; c.skipped = 4; } if (bump) { c.who = bump; c.why = 'car'; c.acc = -6; } c.brake = c.acc < -.7 || c.v < .15; c.go = clamp(c.v / 9, 0, 1.2); c.age += dt;
         c.stuck = c.v < .2 ? c.stuck + dt : 0; if (c.stuck > 7 && c.why === 'yield') { c.pass = 4; c.stuck = 0; } // after you… no, after you
-        const slide = (now, to, k) => now + clamp(to - now, -k, k) , k = dt * (c.who && !c.who.r ? clamp(c.v / 1.1, .3, 1) : Math.min(1, c.v / 3)) * (c.bike ? 1.5 : .95), wide = Math.max(1, H(r, c.s)); c.u = slide(c.u, c.u2, k / wide); c.e = slide(c.e, c.e2, k);
+        // Move across the road no faster than the front wheels can steer there, easing in and out.
+        const wide = Math.max(1, H(r, c.s)), most = Math.min(c.bike || c.who && !c.who.r ? 1.45 : 1, c.v * (c.who && !c.who.r ? .65 : .32)), ease = (now, to, rate) => { const left = to - now, w = clamp(left * 1.3, -most, most), v = rate + clamp(w - rate, -dt * 2.2, dt * 2.2); return Math.abs(left) < .01 && Math.abs(v) < .1 ? [to, 0] : [now + clamp(v, -most, most) * dt, clamp(v, -most, most)]; };
+        { const [y, v] = ease(c.u * wide, c.u2 * wide, c.du); c.u = y / wide; c.du = v; [c.e, c.de] = ease(c.e, c.e2, c.de); }
         const i = clamp(Math.floor(c.s), 0, r.n - 1), y = c.u * r.h[i] + c.e; c.s += c.v * dt / Math.max(.3, r.step[i] * (1 + y * -r.turn[i])); if (c.s > r.n - 2) { leave(c); continue; } for (let j = c.seen.length; j <= c.s; j++) c.seen[j] = time;
-        const [x, z] = put3(r, c.s, c.u, c.e), w = c.L * .3, p = put3(r, c.s + w, c.u, c.e), q = put3(r, c.s - w, c.u, c.e), side = (c.u2 - c.u) * wide + c.e2 - c.e; let to = Math.atan2(q[0] - p[0], q[1] - p[1]) - clamp(side, -1, 1) * .1 * Math.min(1, c.v / 4); // the nose points into a lane change
-        const d = Math.atan2(Math.sin(to - c.a), Math.cos(to - c.a)); c.yaw = d * Math.min(1, dt * 7) / Math.max(dt, 1e-3); c.a += d * Math.min(1, dt * 7); c.lean += (Math.atan(c.v * c.yaw / 9.8) - c.lean) * Math.min(1, dt * 6); c.x = x; c.z = z;
+        // The front wheels follow the lane and pull the rear axle behind them, as on a real car: nothing ever slides sideways.
+        const [fx, fz] = put3(r, c.s + c.fore, c.u, c.e), mx = fx - c.fx, mz = fz - c.fz; c.fx = fx; c.fz = fz;
+        const to = Math.atan2(c.rx - fx, c.rz - fz), d = Math.atan2(Math.sin(to - c.a), Math.cos(to - c.a)), base = c.fore - c.aft; c.a = to; const sx = -Math.sin(to), sz = -Math.cos(to); c.rx = fx - sx * base; c.rz = fz - sz * base; c.x = fx - sx * c.fore; c.z = fz - sz * c.fore;
+        c.yaw = d / Math.max(dt, 1e-3); c.lean += (Math.atan(c.v * c.yaw / 9.8) - c.lean) * Math.min(1, dt * 5);
+        if (hyp(mx, mz) > .004) { const q = Math.atan2(-mx, -mz) - to; c.steer += clamp((clamp(Math.atan2(Math.sin(q), Math.cos(q)), -.6, .6) - c.steer) * Math.min(1, dt * 7), -dt * 1.6, dt * 1.6); } // the wheels point where they are going
         let sign = 0; for (let j = i; j < Math.min(r.n, i + 24); j++) if (Math.abs(r.turn[j]) > .09) { sign = Math.sign(r.turn[j]); break; } c.sign = sign || (Math.abs((c.u2 - c.u) * wide) > .6 && !c.bike ? Math.sign(c.u2 - c.u) : 0); // 1 = right
       }
       for (const c of out) { if (!c.r) continue; if (c.skip && (c.skipped -= dt) < 0) c.skip = null; if (c.stuck > 1.5 && !c.skip) { let o = c.who, low = c.id; for (let g = 0; o && o !== c && g < 9; g++) { low = Math.min(low, o.id); o = o.who; } if (o === c && low === c.id) { c.skip = c.who; c.skipped = c.pass = 4; } } // a ring of vehicles waiting for each other: one of them goes
