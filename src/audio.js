@@ -2,9 +2,14 @@
 // Browsers only allow sound after a click or key press, so nothing plays before that.
 import { at, sd, SHOPS } from './plaza.js';
 
+// Your steps per floor. heel: [pitch, falling to, sharpness, seconds, loudness, seconds to rise], thud: [pitch, seconds, loudness], toe: [pitch, loudness].
+const FLOORS = {
+  stone: { heel: [1250, 380, .8, .085, .75, .003], thud: [115, .08, .34], toe: [1700, .26] }, tile: { heel: [2300, 900, 1.3, .055, .8, .002], thud: [150, .06, .28], toe: [2800, .24] },
+  wood: { heel: [720, 260, 1.5, .09, .95, .003], thud: [185, .12, .5], toe: [950, .3] }, grass: { heel: [3100, 1500, .5, .14, .3, .025], thud: [85, .07, .2], toe: [3600, .16] },
+};
 const rnd = (a, b) => a + Math.random() * (b - a), cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
-export function createAudio({ settings, camera, me, cars, people, critters, weather, clock, world }) {
-  let ctx, out, groups, N, t = 0, step = 0, walkers = new Map(), chime = null, next = { bird: 2, drip: 0, hiss: 5, chord: 1, thunder: 8 }, loops = {}, voices = [], roads = [], engine;
+export function createAudio({ settings, camera, me, cars, people, critters, weather, clock, world, grassy }) {
+  let ctx, out, groups, N, t = 0, walkers = new Map(), chime = null, next = { bird: 2, drip: 0, hiss: 5, chord: 1, thunder: 8 }, loops = {}, voices = [], roads = [], engine;
   const api = { get ready() { return !!ctx; }, get context() { return ctx; }, play: {}, get master() { return out; } };
   function noise(kind) { const n = ctx.sampleRate * 3, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); let last = 0; for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; if (kind === 'brown') { last = (last + .02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; } if (kind === 'brown') for (let i = 0; i < 4000; i++) { const k = i / 4000; d[i] = d[i] * k + d[n - 4000 + i] * (1 - k); } return b; }
   const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; }, filter = (type, f, q, to) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; };
@@ -36,6 +41,12 @@ export function createAudio({ settings, camera, me, cars, people, critters, weat
     meow(c) { if (!ctx) return; const t0 = ctx.currentTime, p = place(c.x, .3, c.z, groups.effects, 2), g = gain(0, p), f = filter('bandpass', 900, 3.5, g), o = ctx.createOscillator(), k = rnd(.9, 1.2), T = rnd(.45, .8); o.type = 'sawtooth'; o.frequency.setValueAtTime(430 * k, t0); o.frequency.linearRampToValueAtTime(640 * k, t0 + T * .35); o.frequency.linearRampToValueAtTime(380 * k, t0 + T); f.frequency.setValueAtTime(700, t0); f.frequency.linearRampToValueAtTime(1700, t0 + T * .4); f.frequency.linearRampToValueAtTime(700, t0 + T); g.gain.linearRampToValueAtTime(.5, t0 + .07); g.gain.setValueAtTime(.42, t0 + T * .6); g.gain.linearRampToValueAtTime(0, t0 + T); o.connect(f); o.start(); o.stop(t0 + T + .05); },
     purr(c) { if (!ctx) return; const t0 = ctx.currentTime, g = gain(0, place(c.x, .3, c.z, groups.effects, 2)), m = gain(.5, filter('lowpass', 260, .7, g)), l = ctx.createOscillator(); l.frequency.value = 24; l.connect(gain(.5, m.gain)); l.start(); l.stop(t0 + 3.4); const s = loop(N.brown, m, 1.2); s.stop(t0 + 3.4); g.gain.linearRampToValueAtTime(.9, t0 + .4); g.gain.setValueAtTime(.9, t0 + 2.6); g.gain.linearRampToValueAtTime(0, t0 + 3.3); },
     foot(x, z, wet, hard, vol = 1) { if (!ctx) return; const p = place(x, 0, z, groups.effects, 1.6); burst(p, { buf: N.white, f: hard ? 900 : 480, f2: 200, q: .9, time: .075, vol: .22 * vol }); burst(p, { type: 'sine', f: 105, f2: 55, time: .07, vol: .16 * vol }); if (wet) burst(p, { buf: N.white, f: 2600, f2: 900, q: .7, time: .16, vol: .2 * vol }); },
+    /** Your own steps: close by, so as loud from behind as in first person. Every floor has its own sound. */
+    step(side, vol, floor, wet) {
+      if (!ctx || ctx.state !== 'running') return; const p = ctx.createStereoPanner(), k = rnd(.9, 1.1), v = vol * rnd(.85, 1.1), { heel, thud, toe } = FLOORS[floor]; p.pan.value = side * .16; p.connect(groups.effects);
+      burst(p, { buf: N.white, f: heel[0] * k, f2: heel[1] * k, q: heel[2], time: heel[3], vol: heel[4] * v, attack: heel[5] }); burst(p, { type: 'sine', f: thud[0] * k, f2: thud[0] * .5, time: thud[1], vol: thud[2] * v }); if (vol <= 1) burst(p, { buf: N.white, f: toe[0] * k, f2: toe[0] * .5, q: .8, time: .06, vol: toe[1] * v, when: .07, attack: .008 }); // heel first, then the toes; running lands on the whole foot
+      if (wet) burst(p, { buf: N.white, f: 2800 * k, f2: 900, q: .6, time: .17, vol: .3 * v, attack: .012 });
+    },
     chime(x, z) { if (!ctx) return; const p = place(x, 2.4, z, groups.effects, 3); [[784, 0], [659, .28], [523, .56]].forEach(([f, w]) => { burst(p, { type: 'sine', f, time: .9, vol: .22, when: w }); burst(p, { type: 'sine', f: f * 2.01, time: .5, vol: .06, when: w }); }); },
     coin() { if (!ctx) return; [[1320, 0], [1760, .09]].forEach(([f, w]) => burst(groups.effects, { type: 'triangle', f, time: .35, vol: .16, when: w })); },
     click() { if (ctx) burst(groups.effects, { type: 'triangle', f: 620, f2: 420, time: .06, vol: .12 }); }, bad() { if (ctx) burst(groups.effects, { type: 'triangle', f: 240, f2: 150, time: .3, vol: .2 }); },
@@ -48,6 +59,8 @@ export function createAudio({ settings, camera, me, cars, people, critters, weat
   const CHORDS = [[0, 4, 7, 11, 14], [9, 12, 16, 19], [2, 5, 9, 12, 16], [7, 11, 14, 17], [5, 9, 12, 16], [4, 7, 11, 14]]; let chord = 0;
   function music(p) { const c = CHORDS[chord], base = 196; chord = Math.random() < .7 ? (chord + 1) % 4 : Math.floor(rnd(0, 6)); c.forEach((n, i) => { const f = base * 2 ** (n / 12); burst(p, { type: 'sine', f, time: 3.4, vol: .085, attack: .02, when: i * .035 }); burst(p, { type: 'triangle', f: f * 2, time: 1.4, vol: .016, attack: .01, when: i * .035 }); }); burst(p, { type: 'sine', f: base / 2 * 2 ** (c[0] / 12), time: 2.2, vol: .16, attack: .02 }); for (let i = 0; i < 3; i++) if (Math.random() < .6) burst(p, { type: 'sine', f: base * 4 * 2 ** (c[Math.floor(rnd(0, c.length))] / 12), time: 1.1, vol: .035, attack: .01, when: rnd(.5, 3) }); }
 
+  me.onStep = (side, vol) => { const { x, z, y } = me, [s, d] = sd(x, z), shop = d < -.1 && d > -12 && s > -2.5 && s < 37.5; api.play.step(side, vol, shop ? y > .5 || Math.abs(s - SHOPS.kopi.s) < 2.5 && d > -7.6 ? 'wood' : 'tile' : grassy(x, z) ? 'grass' : 'stone', !shop && weather.wet > .4 && world.roof(x, z) === 0); };
+
   api.update = (dt, flash) => {
     if (!ctx || ctx.state !== 'running') return; t += dt; const s = settings.volume, h = clock.hour, rain = weather.mix.rain, L = ctx.listener, c = camera.position, e = camera.matrixWorld.elements; set(out.gain, s.master * .9); for (const k in groups) set(groups[k].gain, s[k]);
     if (L.positionX) { L.positionX.value = c.x; L.positionY.value = c.y; L.positionZ.value = c.z; L.forwardX.value = -e[8]; L.forwardY.value = -e[9]; L.forwardZ.value = -e[10]; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; }
@@ -59,8 +72,8 @@ export function createAudio({ settings, camera, me, cars, people, critters, weat
     if (!night && rain < .25 && (next.bird -= dt) < 0) { next.bird = rnd(1.2, 7) * (h < 9 ? .5 : 1.3); if (!inside) bird(); } if (rain > .3 && !inside && (next.drip -= dt) < 0) { next.drip = rnd(.05, .3); burst(place(c.x + rnd(-4, 4), .2, c.z + rnd(-4, 4), groups.ambience, 2), { type: 'sine', f: rnd(900, 2200), f2: rnd(1500, 2600), time: .05, vol: .04 * rain }); }
     if ((next.hiss -= dt) < 0) { next.hiss = rnd(9, 26); if (h > 7 && h < 22) { const [x, z] = at(10.9, -7); if (Math.hypot(x - c.x, z - c.z) < 30) api.play.steam(x, z, rnd(.8, 2)); } }
     if ((next.chord -= dt) < 0) { next.chord = 3.6; const [x, z] = at(10, -5); if (h > 6.8 && h < 22 && Math.hypot(x - c.x, z - c.z) < 16) music(place(x, 2.6, z, groups.music, 2.4, 1.8)); }
-    // Footsteps: one for every stretch of ground covered.
-    if (me.shown && !me.on && !me.seat && me.y <= me.floor + .05) { step += me.v * dt; if (step > (me.v > 3.6 ? 1.05 : .62)) { step = 0; api.play.foot(me.x, me.z, weather.wet > .4 && world.roof(me.x, me.z) === 0, D < 0, me.v > 3.6 ? 1.3 : .8); } } for (const p of people.all) { if (p.v < .3) continue; const d = Math.hypot(p.x - c.x, p.z - c.z); if (d > 11) continue; const k = (walkers.get(p) || 0) + p.v * dt; if (k > (p.v > 2.2 ? 1 : .6)) { walkers.set(p, 0); api.play.foot(p.x, p.z, weather.wet > .4 && p.roof === 0, false, .45); } else walkers.set(p, k); }
+    // Footsteps of others: one for every stretch of ground covered. Your own follow your feet (me.onStep).
+    for (const p of people.all) { if (p.v < .3) continue; const d = Math.hypot(p.x - c.x, p.z - c.z); if (d > 11) continue; const k = (walkers.get(p) || 0) + p.v * dt; if (k > (p.v > 2.2 ? 1 : .6)) { walkers.set(p, 0); api.play.foot(p.x, p.z, weather.wet > .4 && p.roof === 0, false, .45); } else walkers.set(p, k); }
     // The minimarkets greet whoever comes in.
     if (me.shown) for (const k of ['indo', 'alfa']) { const S0 = SHOPS[k], inn = Math.abs(S - S0.s) < S0.half && D < -.2 && D > -11; if (inn && chime !== k) { chime = k; api.play.chime(...at(S0.s, -.3)); } else if (!inn && chime === k && D > .6) chime = null; }
   };

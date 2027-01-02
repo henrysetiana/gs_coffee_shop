@@ -22,7 +22,7 @@ The look is a hand-drawn picture book: gouache dabs, coloured-pencil lines, wate
 - `src/critters.js` – cats (`COATS`, `POSE`; press E to pet one) and sparrows. `src/fx.js` – steam, splashes, leaves, moths, hearts.
 - `src/settings.js` – the Settings panel (key O): quality, sound and the list of switchable `EFFECTS`. `src/post.js` – camera effects and colour `LOOKS`, skipped when all are off. P saves a photo, H hides the buttons.
 - `src/doors.js` – shop doors and roller shutters: open for whoever comes in, locked outside opening hours (`SHOPS` in `src/plaza.js`), shut once everyone has left.
-- `src/audio.js` – all sounds, made in code: rain, traffic, birds, crickets, chatter, steps, cats, café music.
+- `src/audio.js` – all sounds, made in code: rain, traffic, birds, crickets, chatter, steps, cats, café music. Your own steps follow the feet in the animation; `FLOORS` holds the sound of stone, tile, wood and grass.
 - `src/cafe.js` – working in Kopi Serpong: `MENU`, `PARTS`, patience, money and the day summary (press E at its counter).
 - `src/rain.js` – raindrops and splashes, kept out from under roofs.
 - Chairs and benches: place a person on one in Build and they sit down; in Play, press E next to one. Sizes that fit the characters are in `FIT`, and places to sit in `SEATS`, both in `src/assets.js`.

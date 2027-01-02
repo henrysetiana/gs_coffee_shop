@@ -77,7 +77,7 @@ const cafes = map.pois.map(p => ({ n: '☕ ' + p.n, x: p.x, z: p.z, y: 9, cafe: 
 const labels = [...places, ...cafes].map(p => { const el = document.createElement('div'); el.className = 'lb' + (p.cafe ? ' cafe' : ''); el.textContent = p.n; $('labels').append(el); return { ...p, el }; });
 $('go').innerHTML = '<option value="">Go to…</option>'; places.forEach((p, i) => $('go').add(new Option(p.n, i)));
 
-meadow(scene, FOCUS, (x, z) => !solid(x, z) && !onRoad(x, z) && !paved.some(p => within(p, x, z)) && !world.covers(x, z));
+const grassy = (x, z) => !solid(x, z) && !onRoad(x, z) && !paved.some(p => within(p, x, z)) && !world.covers(x, z); meadow(scene, FOCUS, grassy);
 
 // ---------- cameras ----------
 const orbit = new MapControls(camera, renderer.domElement); Object.assign(orbit, { enableDamping: true, dampingFactor: .08, maxPolarAngle: 1.5, minDistance: 15, maxDistance: 330, zoomToCursor: true });
@@ -88,7 +88,7 @@ const me = await createPlayer({ crowd, scene, camera, world, solid, heightAt: (x
 const shadows = createLampShadows({ renderer, scene, ink, roots: () => [world.root, me.root, people.root, critters.root, world.doors?.root].filter(Boolean) }); renderer.shadowMap.autoUpdate = false; let drawn = 0;
 const people = await createPeople({ scene, world, cars: street.cars, clock, weather, me, camera, crowd });
 const fx = createFx({ scene, camera, world, weather, clock, cars: street.cars, people, me }), critters = createCritters({ scene, world, people, weather, clock, me, camera, fx });
-const audio = createAudio({ settings, camera, me, cars: street.cars, people, critters, weather, clock, world });
+const audio = createAudio({ settings, camera, me, cars: street.cars, people, critters, weather, clock, world, grassy });
 const doors = world.doors = await createDoors({ scene, world, people, me, clock, audio });
 street.onHorn = c => audio.play.horn?.(c);
 const cafe = people.cafe = createCafe({ me, people, clock, audio });

@@ -90,7 +90,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     const run = down('ShiftLeft', 'ShiftRight'), go = f || s, want = go ? run ? 5.4 : 1.9 : 0; me.v += (want - me.v) * Math.min(1, dt * 9);
     if (go) me.h = turnTo(me.h, Math.atan2(-Math.sin(me.yaw) * f + Math.cos(me.yaw) * s, -Math.cos(me.yaw) * f - Math.sin(me.yaw) * s), dt * 11);
     for (let left = me.v * dt; left > 1e-4; left -= .1) { const l = Math.min(.1, left); glide(Math.sin(me.h) * l, Math.cos(me.h) * l); } [me.x, me.z] = keep(me.x, me.z);
-    me.floor = world.floorAt(me.x, me.z, me.y); me.vy -= 13 * dt; const y = me.y + me.vy * dt; if (y <= me.floor) { me.vy = 0; me.y = me.y < me.floor ? Math.min(me.floor, me.y + Math.max(1.6, me.v) * dt) : me.floor; } else me.y = y; // steps are climbed smoothly
+    me.floor = world.floorAt(me.x, me.z, me.y); me.vy -= 13 * dt; const y = me.y + me.vy * dt; if (y <= me.floor) { if (me.vy < -2.5) me.onStep?.(0, Math.min(1.7, -me.vy / 3.5)); me.vy = 0; me.y = me.y < me.floor ? Math.min(me.floor, me.y + Math.max(1.6, me.v) * dt) : me.floor; } else me.y = y; // steps are climbed smoothly
     if (me.v > 3.6) play('Run', me.v / 4.4); else if (me.v > .25) play('Walk', me.v / 1.1); else play('Idle');
     root.position.set(me.x, me.y, me.z); root.rotation.set(0, me.h, 0); me.near = closest(); me.chair = closestSeat();
   }
@@ -110,6 +110,12 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     if (idle > .8 && Math.abs(me.v) > 1.5) me.yaw = turnTo(me.yaw, me.h + (me.v < 0 ? 0 : Math.PI), dt * 2.4);
     if (me.eye) me.yaw += turn * dt;
   }
+  /** Tells the sound when a foot comes down, taken from the animation itself. side: -1 left, 1 right, 0 both (landing after a jump). */
+  const feet = [{ name: 'LeftFoot', side: -1 }, { name: 'RightFoot', side: 1 }];
+  function footfalls() {
+    if (me.on || me.seat || me.work || me.v < .5 || me.y > me.floor + .25) return; const k = body.children[0].scale.x; root.updateWorldMatrix(true, false);
+    for (const f of feet) { const h = (body.getObjectByName(f.name).getWorldPosition(v3).y - me.y) / k; if (h > .16) f.up = true; else if (h < .12 && f.up) { f.up = false; me.onStep?.(f.side, me.v > 3.6 ? 1.3 : 1); } }
+  }
   /** Your own face: effort when running, joy at speed, boredom when nothing happens. */
   function feelings(dt, busy) {
     if (!mood) return; still = busy || me.on ? 0 : still + dt; const v = Math.abs(me.v);
@@ -120,7 +126,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
   me.update = dt => {
     if (!body) return; idle += dt;
     const f = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), s = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft');
-    me.on ? drive(dt, f, s) : walk(dt, f, s); mixer.update(dt); feelings(dt, f || s);
+    me.on ? drive(dt, f, s) : walk(dt, f, s); mixer.update(dt); footfalls(); feelings(dt, f || s);
     // Camera on an arm behind the player, pulled in when a wall is in the way.
     const top = me.y + (me.on ? me.on.drive.kind === 'bike' ? 1.3 : 1.5 : me.seat ? .95 : 1.12), cp = Math.cos(me.pitch), dir = v3.set(-Math.sin(me.yaw) * cp, Math.sin(me.pitch), -Math.cos(me.yaw) * cp); body.visible = !me.eye;
     if (me.eye) { root.updateWorldMatrix(true, false); body.getObjectByName('Head').getWorldPosition(eyes); camera.position.set(eyes.x + dir.x * .12, eyes.y + (me.on ? .15 : .23), eyes.z + dir.z * .12); } // the eyes are .15 above the neck joint; a little more on foot feels right among people with such big heads
