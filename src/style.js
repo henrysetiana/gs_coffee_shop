@@ -110,7 +110,12 @@ export function sketchMaterial({ facade = false, wash = .16, washScale = .12, ha
           diffuseColor.rgb*=1.+k; diffuseColor.rgb+=vec3(.05,0.,-.06)*k*diffuseColor.rgb*4.; }` : ''}`)
       .replace('#include <opaque_fragment>', `
         { float lum=dot(outgoingLight,vec3(.33))/max(dot(diffuseColor.rgb,vec3(.33)),.02)/mix(1.,uLevel,uMask), dark=1.-smoothstep(.5,.95,lum);
-          ${soft ? 'outgoingLight=mix(outgoingLight,diffuseColor.rgb*1.06*mix(vec3(1.),uAmb,uMask),.72); dark*=.35;' : ''}
+          ${soft ? `float sunny=1.; // is this face out in the light? Things within half a metre, such as its own hair, do not count
+          #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+          if(receiveShadow){ vec4 sc=vDirectionalShadowCoord[0]; sc.z-=.5/3550.*sc.w; sunny=getShadow(directionalShadowMap[0],directionalLightShadows[0].shadowMapSize,1.,directionalLightShadows[0].shadowBias,directionalLightShadows[0].shadowRadius,sc); }
+          #endif
+          vec3 flat0=mix(diffuseColor.rgb*mix(vec3(1.08,1.24,1.62),vec3(.96,1.02,1.16),uLevel)*min(1.,dot(reflectedLight.indirectDiffuse,vec3(.37))/max(dot(diffuseColor.rgb,vec3(.333)),.02)),diffuseColor.rgb*1.06*mix(vec3(1.),uAmb,uMask),mix(1.,sunny,uMask));
+          outgoingLight=mix(outgoingLight,flat0,.72); dark*=.35;` : ''}
           outgoingLight*=mix(vec3(1.03,1.,.95),vec3(.9,.9,1.16),dark);
           ${hatch ? `float q=dot(vWP,vec3(1.,1.25,.8))*(vViewPosition.z<14.?17.:vViewPosition.z<45.?8.:2.4), al=dot(vWP,vec3(.6,-.9,.9)); q+=vn(vWP.xz*.8+vWP.y)*1.6; float fq=fwidth(q);
           float ht=(1.-smoothstep(.16,.16+fq*1.3+.05,abs(fract(q)-.5)))*smoothstep(.3,.6,vn(vec2(floor(q)*3.7,al*1.6)))*(1.-smoothstep(.2,.6,fq));

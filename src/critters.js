@@ -52,7 +52,7 @@ export function createCritters({ scene, world, people, weather, clock, me, camer
         if (rain && !c.dry && world.roof(c.x, c.z) === 0) { c.dry = true; goTo(c, Math.max(-1.5, Math.min(36.5, c.home[0] + rnd(-2, 2))), rnd(.3, 1), true); } if (!rain) c.dry = false;
         if (c.pose === 'walk') {
           const q = c.path[0]; if (!q) { c.run = false; c.v = 0; settle(c); } else { const dx = q[0] - c.x, dz = q[1] - c.z, d = Math.hypot(dx, dz); if (d < .15) c.path.shift(); else { const want = c.run ? 3.4 : .75; c.v += (want - c.v) * Math.min(1, dt * 5); c.h = turn(c.h, Math.atan2(dx, dz), dt * 8); c.x += Math.sin(c.h) * c.v * dt; c.z += Math.cos(c.h) * c.v * dt; } if ((c.lost = (c.lost || 0) + dt) > 40) { c.path = []; c.lost = 0; } }
-        } else { c.v = 0; c.lost = 0; if ((c.left -= dt) < 0) { if (Math.random() < .55 && !rain) { const [s, d] = c.home; goTo(c, Math.max(-5.5, Math.min(40.5, s + rnd(-9, 9))), Math.max(-.5, Math.min(17, d + rnd(-6, 6)))); } else settle(c); if (Math.random() < .25) api.onMeow?.(c); } }
+        } else { c.v = 0; c.lost = 0; if ((c.left -= dt) < 0) { if (Math.random() < .55 && !rain) { const [s, d] = c.home; goTo(c, Math.max(-5.5, Math.min(40.5, s + rnd(-9, 9))), Math.max(.35, Math.min(17, d + rnd(-6, 6)))); } else settle(c); if (Math.random() < .25) api.onMeow?.(c); } }
         if (D > 90) { c.root.visible = false; continue; } c.root.visible = true;
         c.y += Math.max(-2 * dt, Math.min(2 * dt, world.floorAt(c.x, c.z, c.y + .05) - c.y)); c.root.position.set(c.x, c.y, c.z); c.root.rotation.y = c.h;
         // Blend towards the pose; legs swing in diagonal pairs when walking.

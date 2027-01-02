@@ -14,12 +14,13 @@ The look is a hand-drawn picture book: gouache dabs, coloured-pencil lines, wate
 - `src/chibi.js` – the people. Four lists mix freely: `SHAPES` (face shapes: oval, round, square, pear), `OUTFITS` (each with a female and a male cut), `HAIR` and `EXTRAS`. `CAST` combines them into the people in the library; add a line there for a new person.
 - `src/face.js` – painted eyes and mouths, the list of `MOODS`, and how people react to you. Keys 1–9 in Play mode set your own expression.
 - `src/clock.js` – game time (`SPEED`: one game minute per real second). An action stops the clock with `clock.begin('name')`; `clock.done('name')` starts it again and skips ahead by the minutes listed in `ACTIONS`.
-- `src/sky.js` – the colours and light of every hour (`HOURS`), the kinds of `WEATHER`, and when lamps and shops (`CLOSES`) switch on and off. Lamps of a model are listed in `MODEL_LAMPS` in `src/assets.js`; workshop parts painted `#fff3cf` (ceiling lamp), `#ffe2a0` (bulb) or `#f0c778` (window) light up by themselves.
+- `src/sky.js` – the colours and light of every hour (`HOURS`), the kinds of `WEATHER`, and when lamps switch on and off; shops follow their opening hours in `src/plaza.js`. Lamps of a model are listed in `MODEL_LAMPS` in `src/assets.js`; workshop parts painted `#fff3cf` (ceiling lamp), `#ffe2a0` or `#ffe0a0` (bulb; the second goes out when the café closes) or `#f0c778` (window) light up by themselves.
 - `src/shadows.js` – soft shadows for the 6 lamps nearest to you; two are redrawn per frame. A lamp in `MODEL_LAMPS` has a place, direction and cone angle, and `cast: true` if it throws shadows.
 - `src/people.js` – people who walk about: who is out at which hour (`BUSY`, `KIND`, `SHIFT`), what they do (`VISITS`, `QUEUE`) and umbrellas. `src/nav.js` finds their way, `src/plaza.js` has the shops, opening hours and zebra crossings, `src/props.js` the things they carry.
 - `tools/shops.mjs` – fits out the shops (two minimarkets with a coffee corner, laundry, noodles, copies, dentist): `node tools/shops.mjs` writes them to `my-assets.json`. Shelves are parts of kind `goods`; the products are drawn in `src/goods.js`.
 - `src/critters.js` – cats (`COATS`, `POSE`; press E to pet one) and sparrows. `src/fx.js` – steam, splashes, leaves, moths, hearts.
 - `src/settings.js` – the Settings panel (key O): quality, sound and the list of switchable `EFFECTS`. `src/post.js` – camera effects and colour `LOOKS`, skipped when all are off. P saves a photo, H hides the buttons.
+- `src/doors.js` – shop doors and roller shutters: open for whoever comes in, locked outside opening hours (`SHOPS` in `src/plaza.js`), shut once everyone has left.
 - `src/audio.js` – all sounds, made in code: rain, traffic, birds, crickets, chatter, steps, cats, café music.
 - `src/cafe.js` – working in Kopi Serpong: `MENU`, `PARTS`, patience, money and the day summary (press E at its counter).
 - `src/rain.js` – raindrops and splashes, kept out from under roofs.

@@ -28,13 +28,13 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
   };
 
   // ---------- collision ----------
-  const wall = (x, z, r, skip) => solid(x, z) || world.solid(x, z, 0, skip) || (r && (solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r) || world.solid(x, z, r, skip)));
+  const wall = (x, z, r, skip) => world.doors?.solid(x, z, r) || solid(x, z) || world.solid(x, z, 0, skip) || (r && (solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r) || world.solid(x, z, r, skip)));
   const carHit = (x, z, r) => cars.find(c => Math.hypot(c.x - x, c.z - z) < r + 1.5) || crowd.find(p => Math.hypot(p.x - x, p.z - z) < .4);
   const free = (x, z) => !wall(x, z, .32);
   /** Points around the outline of a vehicle. */
   function boxHits(it, x, z, h) {
     const f = it.foot || [-.4, .4, -1, 1], s = it.obj.scale.x, S = Math.sin(h), C = Math.cos(h), at = (a, b) => [x + (a * C + b * S) * s, z + (-a * S + b * C) * s];
-    for (const a of [f[0], 0, f[1]]) for (let k = 0; k <= 4; k++) { const [X, Z] = at(a, f[2] + (f[3] - f[2]) * k / 4); if (solid(X, Z) || world.solid(X, Z, .15, it)) return true; }
+    for (const a of [f[0], 0, f[1]]) for (let k = 0; k <= 4; k++) { const [X, Z] = at(a, f[2] + (f[3] - f[2]) * k / 4); if (solid(X, Z) || world.doors?.solid(X, Z, .15) || world.solid(X, Z, .15, it)) return true; }
     return false;
   }
   function spot(x, z, side, h, ok = free) { // nearest free place to stand
@@ -113,7 +113,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     // Camera on an arm behind the player, pulled in when a wall is in the way.
     const top = me.y + (me.on ? me.on.drive.kind === 'bike' ? 1.3 : 1.5 : me.seat ? .95 : 1.12), cp = Math.cos(me.pitch), dir = v3.set(-Math.sin(me.yaw) * cp, Math.sin(me.pitch), -Math.cos(me.yaw) * cp); body.visible = !me.eye;
     if (me.eye) { root.updateWorldMatrix(true, false); body.getObjectByName('Head').getWorldPosition(eyes); camera.position.copy(eyes).addScaledVector(dir, .12); camera.position.y += .1; }
-    else { let far = me.dist; for (let d = .5; d <= me.dist; d += .35) { const x = me.x - dir.x * d, z = me.z - dir.z * d, y = top - dir.y * d; if (y < heightAt(x, z) || world.hides(x, y, z)) { far = Math.max(.6, d - .5); break; } } camera.position.set(me.x - dir.x * far, Math.max(me.y + .3, top - dir.y * far), me.z - dir.z * far); }
+    else { let far = me.dist; for (let d = .5; d <= me.dist; d += .35) { const x = me.x - dir.x * d, z = me.z - dir.z * d, y = top - dir.y * d; if (y < heightAt(x, z) || world.hides(x, y, z) || world.doors?.hides(x, y, z)) { far = Math.max(.6, d - .5); break; } } camera.position.set(me.x - dir.x * far, Math.max(me.y + .3, top - dir.y * far), me.z - dir.z * far); }
     camera.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
   };
   await me.become(localStorage.getItem('gs-person') || DEFAULT);

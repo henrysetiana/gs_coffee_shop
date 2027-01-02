@@ -55,7 +55,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   const walk = (p, s, d, run) => { let f; return dt => { if (!f) { const a = nav.path(sd(p.x, p.z), [s, d], p.taste); if (!a) return true; f = follow(p, a.map(q => at(...q)), run); } const was = p.lost, done = f(dt); if (p.lost > was) f = null; return done; }; }; // pushed off the path: look for a new one
   const road = (p, key, inward) => follow(p, (inward ? [...EXITS[key]].reverse() : EXITS[key]).slice(inward ? 1 : 0).map(q => at(q[0], q[1] + rnd(-.5, .5))));
   function sit(p, c, t) { let age = 0, up = false; const X = p.x, Z = p.z, Y = p.y; return dt => { p.want = 0; age += dt; const k = Math.min(1, age / .5);
-    if (!up) { p.x = X + (c.x - X) * k; p.z = Z + (c.z - Z) * k; p.y = Y + (c.y - Y) * k; p.h = turn(p.h, c.h, dt * 9); p.fixed = true; if (k === 1) p.h = c.h; play(p, 'Sit'); p.body.position.y = world.lift(c.top, p.size) * k; if (age > t) { up = true; age = 0; } return false; }
+    if (!up) { p.x = X + (c.x - X) * k; p.z = Z + (c.z - Z) * k; p.y = Y + (c.y - Y) * k; p.h = turn(p.h, c.h, dt * 9); p.fixed = true; if (k === 1) p.h = c.h; play(p, 'Sit'); p.body.position.y = world.lift(c.top, p.size) * k; if (age > t || p.closeUp) { up = true; age = 0; } return false; }
     play(p, 'Idle'); p.body.position.y = world.lift(c.top, p.size) * (1 - k); p.x = c.x + (X - c.x) * k; p.z = c.z + (Z - c.z) * k; if (k < 1) return false; p.fixed = false; p.body.position.y = 0; return true; }; }
 
   // ---------- visits ----------
@@ -110,7 +110,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   function* leave(p) { p.item.seated && (yield sit(p, { x: p.item.x, z: p.item.z, y: p.item.y, h: p.h, top: (p.body.position.y - world.lift(0, p.size)) }, 0)); const to = one(['west', 'east']); yield walk(p, ...EXITS[to][0]); yield road(p, to); }
   function* comeBack(p) { const from = one(['west', 'east']), a = EXITS[from].at(-1); [p.x, p.z] = at(...a); p.y = 0; yield road(p, from, true); yield walk(p, ...sd(p.item.x, p.item.z)); yield face(p, p.item.r * Math.PI / 180); }
 
-  function start(p, script) { p.undo?.forEach(f => f()); p.undo = []; p.script = script; p.run = null; p.fixed = false; p.want = 0; p.kerb = false; p.live = true; if (!all.includes(p)) all.push(p); }
+  function start(p, script) { p.undo?.forEach(f => f()); p.undo = []; p.script = script; p.run = null; p.fixed = false; p.want = 0; p.kerb = false; p.live = true; p.closeUp = false; if (!all.includes(p)) all.push(p); }
   function stop(p) { p.undo?.forEach(f => f()); p.undo = []; p.live = false; p.script = p.run = null; p.hurry = false; give(p, 'LeftHand'); give(p, 'RightHand'); p.open = 0; p.body.position.y = 0; const i = all.indexOf(p); if (i >= 0) all.splice(i, 1);
     if (p.item) { const it = p.item; p.obj.visible = !(it.out = p.goingHome); it.walker = null; world.place(it); p.mixer.stopAllAction(); setPose([p.mixer], it.seated ? 'Sit' : 'Idle'); if (it.seated) { const c = world.seats().find(c => c.it === it.seated.it && c.k[0] === it.seated.x && c.k[1] === it.seated.z); if (c) p.body.position.y = world.lift(c.top, p.size * it.s) / it.s; } } else p.obj.removeFromParent(); }
 
@@ -149,7 +149,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     const h = clock.hour, free = pool.filter(p => !p.live); if (!free.length) return; const w = free.map(p => Math.max(.02, KIND[p.wear]?.(h) ?? .5)); let r = Math.random() * w.reduce((a, b) => a + b), p = free[0]; for (let i = 0; i < free.length; i++) if ((r -= w[i]) <= 0) { p = free[i]; break; }
     if (inside) { [p.x, p.z] = at(rnd(-5, 40), one([16.9, 16.9, .9])); p.y = .15; p.h = way(one([-1, 1]), 0); } p.umb = Math.random() < .7; p.v = 0; root.add(p.obj); start(p, outing(p, inside, goal)); p.obj.position.set(p.x, p.y, p.z);
   }
-  const wearOf = it => CAST[it.a]?.wear, shop = it => { const [s, d] = sd(it.x, it.z); return d < 0 && Object.values(SHOPS).find(S => Math.abs(s - S.s) < S.half); }, shift = it => wearOf(it) === 'polo' && shop(it) ? [shop(it).hours[0] - .2, shop(it).hours[1] + .2] : SHIFT[wearOf(it)] || [6.8 + (it.seed ||= Math.random()), 21 + it.seed], home = h => it => { const [a, b] = shift(it); return h < a || h > b; };
+  const wearOf = it => CAST[it.a]?.wear, shop = it => { const [s, d] = sd(it.x, it.z); return d < 0 && Object.values(SHOPS).find(S => Math.abs(s - S.s) < S.half); }, shift = it => /^(polo|barista)$/.test(wearOf(it)) && shop(it) ? [shop(it).hours[0] - (shop(it).hours[0] && .9), shop(it).hours[1] + .2] : [SHIFT[wearOf(it)] || [6.8 + (it.seed ||= Math.random()), 21 + it.seed]].map(([a, b]) => shop(it) ? [Math.max(a, shop(it).hours[0] + .1), Math.min(b, shop(it).hours[1] - .1)] : [a, b])[0], home = h => it => { const [a, b] = shift(it); return h < a || h > b; };
   /** Scene people whose day starts or ends. `now`: without walking there (time was changed, or nobody is looking). */
   function shifts(now) {
     for (const it of world.items) { if (!it.obj || it.moods?.length !== 1 || sd(it.x, it.z)[0] < -40) continue; const [s, d] = sd(it.x, it.z); if (s > 60 || Math.abs(d) > 30) continue; const away = home(clock.hour)(it);
@@ -157,6 +157,8 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
       if (it.walker || away === !!it.out) continue; const p = make({ obj: it.obj, moods: it.moods, mixers: it.mixers }, it); p.act = p.acts[it.seated ? 'Sit' : 'Idle']; p.wear = wearOf(it); p.goingHome = away; it.walker = p; it.out = false; it.obj.visible = true;
       start(p, away ? leave(p) : comeBack(p)); if (!away) { p.obj.position.set(p.x, 0, p.z); p.body.position.y = 0; } return; } // one at a time
   }
+  /** Closing time: guests get up and go, and whoever was on the way in walks on. */
+  function closing() { for (const p of [...all]) { const S = !p.item && SHOPS[p.visit]; if (!S || p.closeUp || isOpen(p.visit, clock.hour)) continue; const [s, d] = sd(p.x, p.z); if (Math.abs(s - S.s) > S.half + 3 && p.hold.LeftHand && p.visit !== 'laundry') continue; if (p.fixed) { p.closeUp = true; continue; } p.visit = 'pass'; start(p, (function* () { const to = one(ways); yield walk(p, ...EXITS[to][0]); yield road(p, to); })()); } }
   const standing = new Map(); // scene people who only need an umbrella
   function bystanders(dt) { const raining = weather.mix.rain > .05; if (!raining && !standing.size) return; for (const it of world.items) { if (!it.obj || it.moods?.length !== 1 || it.out || it.walker) { const q = standing.get(it); if (q) { give(q, 'RightHand'); standing.delete(it); } continue; }
     let q = standing.get(it); if (!q) { if (Math.hypot(it.x - camera.position.x, it.z - camera.position.z) > 90) continue; q = make({ obj: it.obj, moods: it.moods, mixers: it.mixers }, it); q.roof = world.roof(it.x, it.z); standing.set(it, q); } if (q.obj !== it.obj) { standing.delete(it); continue; } umbrella(q, dt); if (q.open) { q.obj.updateWorldMatrix(true, true); carry(q); } } if (!raining && ![...standing.values()].some(q => q.open)) standing.clear(); }
@@ -175,7 +177,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     hit: (x, z, r) => all.find(p => Math.hypot(p.x - x, p.z - z) < r + .2),
     update(dt) {
       tick++; if (frozen || !nav.ready) return; bystanders(dt);
-      if ((timer -= dt) < 0) { timer = rnd(1.2, 3); const n = all.filter(p => !p.item).length; if (n < (busy(clock.hour) + (people.cafe?.on ? 3 : 0)) * (weather.mix.rain > .5 ? .7 : 1)) spawn(); } if ((outAge += dt) > 2.5) { outAge = 0; shifts(); }
+      if ((timer -= dt) < 0) { timer = rnd(1.2, 3); const n = all.filter(p => !p.item).length; if (n < (busy(clock.hour) + (people.cafe?.on ? 3 : 0)) * (weather.mix.rain > .5 ? .7 : 1)) spawn(); } if ((outAge += dt) > 2.5) { outAge = 0; shifts(); closing(); }
       for (const p of [...all]) {
         if (!p.script) continue; for (let g = 0; g < 4; g++) { if (!p.run) { const n = p.script.next(); if (n.done) { stop(p); break; } p.run = n.value; } if (p.run(dt)) p.run = null; else break; } if (!p.live) continue;
         move(p, dt); if ((tick + (p.taste * 30 | 0)) % 20 === 0) { p.roof = world.roof(p.x, p.z); if (wet(p) && !p.umb && !p.item && !p.dry && !onRoad(sd(p.x, p.z)[1]) && p.visit !== 'kopi') { p.dry = true; start(p, shelter(p)); } else if (!wet(p) && weather.mix.rain < .1) p.dry = false; }

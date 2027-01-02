@@ -16,12 +16,13 @@ export const save = async (name, list) => DEV ? post('save/' + name, list) : loc
 export const load = async (name, file) => (!DEV && JSON.parse(localStorage.getItem('gs-' + name) || 'null')) || json(file, []);
 
 // Paint that shines: ceiling lamps, hanging bulbs, lit windows (plain glass by day), the head of the street light.
-const GLOW = [['#fff3cf', 'x'], ['#ffe2a0', 'x'], ['#f0c778', 'x', '#5f8f98'], ['#f0efee', 'x'], ['#f0f3f5', 'x'], ['#eaeded', 'x'], ['#fff4d1', 'y'], ['#fff4d3', 'x'], // the last two: ceiling panels of shops with opening hours, and of one that never closes
+const GLOW = [['#fff3cf', 'x'], ['#ffe2a0', 'x'], ['#ffe0a0', 'y'], ['#f0c778', 'x', '#5f8f98'], ['#f0efee', 'x'], ['#f0f3f5', 'x'], ['#eaeded', 'x'], ['#fff4d1', 'y'], ['#fff4d3', 'x'], // the last two: ceiling panels of shops with opening hours, and of one that never closes
   ...['#f8f6e6', '#1f5fb8', '#f4c43a', '#d83236', '#d22f30', '#f6c538'].map(c => [c, 'x'])]; // the lit fronts of the minimarkets
 // Lamps shine from the lamp itself, in a cone: where it is, reach in metres, colour, strength, direction, half angle in degrees.
 // halo = glow around a bulb you can see, beam = faint cone in the air, cast = throws shadows.
 const WARM = '#ffc98c', DOWN = [0, -1, 0], lamp = (at, r, col, power, dir, angle, more) => ({ at, r, col, power, dir, cos: Math.cos(angle * Math.PI / 180), ...more });
-const BULB = { '#fff3cf': p => lamp([p[0], p[1] - .02, p[2]], 5.6, WARM, 3, DOWN, 76, { halo: .45, cast: true }), '#ffe2a0': p => lamp([p[0], p[1] - .03, p[2]], 4.6, '#ffc080', 2.6, DOWN, 60, { halo: .6, cast: true, shop: 'kopi' }) };
+const CAFE = p => lamp([p[0], p[1] - .03, p[2]], 4.6, '#ffc080', 2.6, DOWN, 60, { halo: .6, cast: true, shop: 'kopi' });
+const BULB = { '#ffe0a0': CAFE, '#fff3cf': p => lamp([p[0], p[1] - .02, p[2]], 5.6, WARM, 3, DOWN, 76, { halo: .45, cast: true }), '#ffe2a0': p => lamp([p[0], p[1] - .03, p[2]], 4.6, '#ffc080', 2.6, DOWN, 60, { halo: .6, cast: true, shop: 'kopi' }) };
 const MODEL_LAMPS = {
   'avenue-street-light': [lamp([0, 9.79, 2.19], 19, '#ffd9a0', 6, DOWN, 54, { halo: .6, beam: 1, cast: true })],
   'kyoto-drinks-vending-machine': [lamp([0, 1.15, .42], 3.6, '#dcecff', 2.2, [0, -.25, 1], 80)],
@@ -153,7 +154,7 @@ export async function buildPart(p) {
 // ---------- templates and instances ----------
 const cache = new Map(), isWheel = o => /^wheel/i.test(o.name) && !/^wheel/i.test(o.parent?.name || ''), isSteer = o => /^steer/i.test(o.name);
 /** Shapes never move on their own, so all of them in one asset are drawn as one mesh (two with glass). */
-function joinShapes(root, parts) {
+export function joinShapes(root, parts) {
   const set = [[], []]; [...root.children].forEach((o, i) => { if (o.isMesh && (SHAPES[parts[i].k] || parts[i].k === 'goods')) { set[+!!parts[i].glass].push(bake(o, o.matrixWorld)); o.removeFromParent(); } });
   set.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(mergeGeometries(l), MAT[i][+!i]); m.castShadow = !i; m.receiveShadow = true; root.add(m); });
 }
