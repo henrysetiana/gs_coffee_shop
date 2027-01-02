@@ -65,7 +65,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   const key = c => c.it.a + c.it.x + c.k, ways = ['west', 'east', 'farWest', 'farEast'];
   /** A free chair of a shop (or a bench on the pavement). */
   function chair(k) {
-    const S = SHOPS[k], l = world.seats().filter(c => { if (c.by || taken.has(key(c)) || me.seat && Math.hypot(me.seat.x - c.x, me.seat.z - c.z) < .2) return false; const [s, d] = sd(c.x, c.z); return k === 'bench' ? d > 15.4 && d < 17 : Math.abs(s - S.s) < S.half && d < 2 && d > -11; });
+    const S = SHOPS[k], l = world.seats().filter(c => { if (c.by || c.own || k === 'indo' && isUp(c.y) || taken.has(key(c)) || me.seat && Math.hypot(me.seat.x - c.x, me.seat.z - c.z) < .2) return false; const [s, d] = sd(c.x, c.z); return k === 'bench' ? d > 15.4 && d < 17 : Math.abs(s - S.s) < S.half && d < 2 && d > -11; });
     const c = one(l); return c && map(c).near(...sd(c.x, c.z), 1.1) ? c : null;
   }
   function* rest(p, c, t) { const k = key(c); taken.add(k); p.undo.push(() => taken.delete(k)); const up = isUp(c.y), S = up && shopAt(sd(c.x, c.z)[0]); if (up) { yield walk(p, S.s + STAIRS[0][0], STAIRS[0][1]); yield stairs(p, S); } const [s, d] = map(c).near(...sd(c.x, c.z), 1.1) || sd(c.x, c.z); yield walk(p, s, d); yield sit(p, c, t); taken.delete(k); yield* down(p); }

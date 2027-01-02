@@ -28,7 +28,7 @@ export async function createWorld(scene) {
     remove(it) { it.gone = true; it.obj?.removeFromParent(); const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); },
     refresh: id => Promise.all(items.filter(i => i.a === id).map(world.attach)).then(world.settle),
     /** Every chair on the map: where it is, how high, and which way it faces. */
-    seats() { const out = []; for (const it of items) if (it.obj && it.seats?.length) { const o = it.obj, s = o.scale.x, c = Math.cos(o.rotation.y), n = Math.sin(o.rotation.y); for (const [x, h, z, a] of it.seats) { const up = isUp(h) ? UPSTAIRS : 0, y = h - up; out.push({ x: o.position.x + (x * c + z * n) * s, z: o.position.z + (z * c - x * n) * s, y: o.position.y + up * s, top: y * s, h: o.rotation.y + a, by: items.find(p => p.seated?.it === it && p.seated.x === x && p.seated.z === z && !p.out), it, k: [x, z] }); } } return out; },
+    seats() { const out = []; for (const it of items) if (it.obj && it.seats?.length) { const o = it.obj, s = o.scale.x, c = Math.cos(o.rotation.y), n = Math.sin(o.rotation.y); for (const [x, h, z, a, own] of it.seats) { const up = isUp(h) ? UPSTAIRS : 0, y = h - up; out.push({ x: o.position.x + (x * c + z * n) * s, z: o.position.z + (z * c - x * n) * s, y: o.position.y + up * s, top: y * s, h: o.rotation.y + a, by: items.find(p => p.seated?.it === it && p.seated.x === x && p.seated.z === z && !p.out), it, own, k: [x, z] }); } } return out; },
     /** How far to move a person of this size up so that they rest on a seat. */
     lift: (top, size) => top + (SIT.above - SIT.hip) * size,
     /** How to sit on a seat: hands on the table if there is one in front, otherwise on the lap. */

@@ -55,18 +55,19 @@ export function repaint(colors, group, to) { const a = rgb(group[0]), b = rgb(to
 // The people are about 1.35 m tall with short legs, so things made for real adults are made smaller to suit them.
 const FIT = Object.entries({
   .7: 'cafe-counter espresso-machine coffee-grinder shop-coffee-roaster metal-trash-can roll-out-wheelie-bin',
-  .77: 'cafe-parasol chalkboard-menu-board manila-fish-ball-cart mumbai-vada-pav-cart kyoto-drinks-vending-machine site-traffic-cone fire-hydrant flower-planter concrete-sphere-bollard bus-stop-shelter cafe-wall-sconce',
+  .77: 'mop-bucket-trolley maintenance-bucket wastepaper-bin locker-bank-17 floor-houseplant cafe-parasol chalkboard-menu-board manila-fish-ball-cart mumbai-vada-pav-cart kyoto-drinks-vending-machine site-traffic-cone fire-hydrant flower-planter concrete-sphere-bollard bus-stop-shelter cafe-wall-sconce',
   .8: 'city-bicycle delivery-moped touring-motorcycle cairo-tuk-tuk compact-hatchback family-crossover-suv food-truck kei-van pickup-truck',
-  '.95 .76': 'bar-stool bistro-chair cafe-table-set takeaway-coffee-cup campus-bench granite-plaza-bench', // wide and low: short legs, big heads
+  '.9 .77': 'toilet-2ed task-chair', '.85 .72': 'vanity-basin-unit mirror-cabinet towel-rail', '.85 .8': 'office-desk coffee-table',
+  '.95 .76': 'sofa-9c lounge-sofa bar-stool bistro-chair cafe-table-set takeaway-coffee-cup campus-bench granite-plaza-bench', // wide and low: short legs, big heads
 }).flatMap(([k, names]) => names.split(' ').map(n => [n, k.split(' ').map(Number)]));
 /** How much a library model is made smaller, as [x, y, z] (1 = as it came). */
 export const fit = id => { const [w, h = w] = FIT.find(([n]) => id?.startsWith(n))?.[1] || [1]; return [w, h, w]; };
-// Places to sit, in the model's own space: [x, height of the seat, z, direction to face in radians].
-const SEATS = { 'cafe-table-set': [[.59, .45, 0, -Math.PI / 2], [-.59, .45, 0, Math.PI / 2], [0, .45, .59, Math.PI]], 'bistro-chair': [[0, .45, .06, 0]], 'bar-stool': [[0, .6, 0, 0]], 'campus-bench': [[-.62, .45, .04, 0], [.66, .45, .04, 0]], 'granite-plaza-bench': [[-.75, .45, .04, 0], [0, .45, .04, 0], [.75, .45, .04, 0]] };
+// Places to sit, in the model's own space: [x, height of the seat, z, direction to face in radians, 1 = not for customers].
+const SEATS = { 'toilet-2ed': [[0, .45, .06, 0, 1]], 'task-chair': [[0, .42, .05, 0, 1]], 'sofa-9c': [[-.42, .42, .1, 0], [.42, .42, .1, 0]], 'lounge-sofa': [[-.55, .53, .1, 0], [0, .53, .1, 0], [.55, .53, .1, 0]], 'cafe-table-set': [[.59, .45, 0, -Math.PI / 2], [-.59, .45, 0, Math.PI / 2], [0, .45, .59, Math.PI]], 'bistro-chair': [[0, .45, .06, 0]], 'bar-stool': [[0, .6, 0, 0]], 'campus-bench': [[-.62, .45, .04, 0], [.66, .45, .04, 0]], 'granite-plaza-bench': [[-.75, .45, .04, 0], [0, .45, .04, 0], [.75, .45, .04, 0]] };
 function seatsIn(root) {
   const out = [], p = new THREE.Vector3(), d = new THREE.Vector3();
   root.traverse(o => { const id = o.userData.model, k = id && Object.keys(SEATS).find(n => id.startsWith(n)); if (!k) return; const f = fit(id);
-    for (const [x, y, z, a] of SEATS[k]) { p.set(x * f[0], y * f[1], z * f[2]).applyMatrix4(o.matrixWorld); d.set(Math.sin(a), 0, Math.cos(a)).transformDirection(o.matrixWorld); out.push([p.x, p.y, p.z, Math.atan2(d.x, d.z)]); } });
+    for (const [x, y, z, a, own] of SEATS[k]) { p.set(x * f[0], y * f[1], z * f[2]).applyMatrix4(o.matrixWorld); d.set(Math.sin(a), 0, Math.cos(a)).transformDirection(o.matrixWorld); out.push([p.x, p.y, p.z, Math.atan2(d.x, d.z), own]); } });
   return out;
 }
 

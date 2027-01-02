@@ -62,5 +62,20 @@
 {"id":"kei-van-211ed5","title":"Kei Van","cat":"Vehicles","size":[1.76,1.87,3.23],"tris":2612,"page":"https://polyfork.dev/asset/kei-van-211ed5","drive":"car","top":24},
 {"id":"pickup-truck-a34bf2","title":"Pickup Truck","cat":"Vehicles","size":[1.9,1.93,4.83],"tris":3383,"page":"https://polyfork.dev/asset/pickup-truck-a34bf2","drive":"car"},
 {"id":"touring-motorcycle-3b1ad3","title":"Touring Motorcycle","cat":"Vehicles","size":[0.94,1.18,2.34],"tris":3340,"page":"https://polyfork.dev/asset/touring-motorcycle-3b1ad3","drive":"bike","seat":[0,0.78,-0.3],"top":34},
-{"id":"kyoto-drinks-vending-machine-02fcf2","title":"Kyoto Drinks Vending Machine Pair","cat":"Street","size":[2.44,1.83,0.77],"tris":1670,"page":"https://polyfork.dev/asset/kyoto-drinks-vending-machine-02fcf2"}
+{"id":"kyoto-drinks-vending-machine-02fcf2","title":"Kyoto Drinks Vending Machine Pair","cat":"Street","size":[2.44,1.83,0.77],"tris":1670,"page":"https://polyfork.dev/asset/kyoto-drinks-vending-machine-02fcf2"},
+{"id":"toilet-2edbd9","title":"Toilet","cat":"Furniture","size":[0.4,0.8,0.7],"tris":708,"page":"https://polyfork.dev/asset/toilet-2edbd9"},
+{"id":"vanity-basin-unit-3becd9","title":"Vanity Basin Unit","cat":"Furniture","size":[1,1.02,0.5],"tris":678,"page":"https://polyfork.dev/asset/vanity-basin-unit-3becd9"},
+{"id":"mirror-cabinet-3cb9fd","title":"Mirror Cabinet","cat":"Furniture","size":[0.8,0.7,0.15],"tris":636,"page":"https://polyfork.dev/asset/mirror-cabinet-3cb9fd"},
+{"id":"towel-rail-81254f","title":"Towel Rail","cat":"Furniture","size":[0.6,0.44,0.17],"tris":644,"page":"https://polyfork.dev/asset/towel-rail-81254f"},
+{"id":"mop-bucket-trolley-ed94e7","title":"Mop Bucket Trolley","cat":"Furniture","size":[0.36,1.02,0.6],"tris":772,"page":"https://polyfork.dev/asset/mop-bucket-trolley-ed94e7"},
+{"id":"maintenance-bucket-f1c8e8","title":"Maintenance Bucket","cat":"Furniture","size":[0.37,0.58,0.31],"tris":374,"page":"https://polyfork.dev/asset/maintenance-bucket-f1c8e8"},
+{"id":"wastepaper-bin-8f76b5","title":"Wastepaper Bin","cat":"Furniture","size":[0.28,0.34,0.28],"tris":624,"page":"https://polyfork.dev/asset/wastepaper-bin-8f76b5"},
+{"id":"sofa-9c0e7e","title":"Sofa","cat":"Furniture","size":[2,0.96,1],"tris":702,"page":"https://polyfork.dev/asset/sofa-9c0e7e"},
+{"id":"lounge-sofa-c34b3e","title":"Lounge Sofa","cat":"Furniture","size":[2,0.92,1],"tris":566,"page":"https://polyfork.dev/asset/lounge-sofa-c34b3e"},
+{"id":"locker-bank-1784b8","title":"Locker Bank","cat":"Furniture","size":[1,1.8,0.5],"tris":796,"page":"https://polyfork.dev/asset/locker-bank-1784b8"},
+{"id":"office-desk-021eb3","title":"Office Desk","cat":"Furniture","size":[1.4,0.75,0.7],"tris":372,"page":"https://polyfork.dev/asset/office-desk-021eb3"},
+{"id":"task-chair-ccd944","title":"Task Chair","cat":"Furniture","size":[0.63,1.07,0.68],"tris":763,"page":"https://polyfork.dev/asset/task-chair-ccd944"},
+{"id":"coffee-table-acc698","title":"Coffee Table","cat":"Furniture","size":[1.2,0.4,0.6],"tris":528,"page":"https://polyfork.dev/asset/coffee-table-acc698"},
+{"id":"floor-houseplant-8fad17","title":"Floor Houseplant","cat":"Furniture","size":[0.83,1.49,0.76],"tris":601,"page":"https://polyfork.dev/asset/floor-houseplant-8fad17"},
+{"id":"snake-plant-9bfa7a","title":"Snake Plant","cat":"Furniture","size":[0.21,0.6,0.19],"tris":992,"page":"https://polyfork.dev/asset/snake-plant-9bfa7a"}
 ]
