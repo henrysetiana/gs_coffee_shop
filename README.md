@@ -78,7 +78,7 @@ Heights come from Google Open Buildings 2.5D (2023), stored in `data/heights.bin
 
 - `tools/rows.mjs` – shophouse rows placed unit by unit (Ruko Alicante). Add other rows here.
 - `tools/build-map.mjs` – classifies buildings, estimates missing heights, plants trees. Output has no engine-specific content.
-- `src/city.js` – geometry. `src/style.js` – hand-drawn shaders. `src/traffic.js` – cars. `src/main.js` – cameras, labels, input.
+- `src/city.js` – geometry. `src/style.js` – hand-drawn shaders. `src/drive.js` – how traffic behaves (lanes, distance, giving way, overtaking, zebra, rush hours; no drawing in it). `src/vehicles.js` – the cars, motorcycles and riders on the road. `src/traffic.js` – puts the two together. `src/main.js` – cameras, labels, input.
 
 Units: 1 = 1 metre, +x east, +z south. Coordinates in map.json are decimetres.
 Building styles `s`: 0 house, 1 shophouse, 2 apartment, 3 office, 4 mall, 5 warehouse, 6 civic, 7 louvred tower, 8 canopy, 9 mosque, 10 Mediterranean arcade shophouse.

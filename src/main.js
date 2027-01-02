@@ -35,11 +35,11 @@ document.body.prepend(renderer.domElement); renderer.setClearColor('#cfe3e6', 1)
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, 1, 9000);
 
 const city = buildCity(map, scene);
-const street = traffic(map, scene, 9);
 const saved = (() => { try { return JSON.parse(localStorage.getItem('gs-clock')) || {}; } catch { return {}; } })(), clock = createClock(saved), weather = createWeather(clock, saved.weather);
 const remember = () => localStorage.setItem('gs-clock', JSON.stringify({ t: clock.minutes, weather: weather.saved })); setInterval(remember, 5000); addEventListener('pagehide', remember);
 await loadLibrary();
 const world = await createWorld(scene);
+const street = await traffic(map, scene, { world, clock, weather });
 const clearTrees = () => city.clearTrees(world.covers); clearTrees();
 
 // ---------- render target + ink pass ----------
@@ -90,6 +90,7 @@ const people = await createPeople({ scene, world, cars: street.cars, clock, weat
 const fx = createFx({ scene, camera, world, weather, clock, cars: street.cars, people, me }), critters = createCritters({ scene, world, people, weather, clock, me, camera, fx });
 const audio = createAudio({ settings, camera, me, cars: street.cars, people, critters, weather, clock, world });
 const doors = world.doors = await createDoors({ scene, world, people, me, clock, audio });
+street.onHorn = c => audio.play.horn?.(c);
 const cafe = people.cafe = createCafe({ me, people, clock, audio });
 const sky = createSky({ shadows, scene, ink, renderer, clock, weather, world, cars: street.cars, me }), { sun, dir: SUN } = sky, showClock = clockView(clock, weather), rain = createRain(scene, (x, z) => Math.max(world.roof(x, z), hit(x, z)?.h || 0)), drop = new THREE.Color();
 settings.onChange(s => {
@@ -140,7 +141,7 @@ function step(dt) {
     me.update(dt); hud(); if (settings.sway) { const t = TIME.value, k = .006 + Math.min(.012, Math.abs(me.v) * .0016); camera.rotation.x += k * (Math.sin(t * .9) + .5 * Math.sin(t * 2.3 + 1)); camera.rotation.y += k * (Math.sin(t * .7 + 2) + .5 * Math.sin(t * 1.9)); camera.rotation.z += k * .6 * Math.sin(t * .8 + 4); }
   } else { orbit.update(); const t = orbit.target, [kx, kz] = keep(t.x, t.z), cx = kx - t.x, cz = kz - t.z; t.x += cx; t.z += cz; t.y = 0; camera.position.x += cx; camera.position.z += cz; camera.position.y = Math.max(4, camera.position.y); }
   const alt = camera.position.y; camera.near = walking ? .2 : Math.max(1, alt * .06); camera.far = walking ? 4000 : 9000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
-  clock.update(dt); weather.update(dt, sky.snap); sky.update(dt, camera.position, sky.snap); if (Math.abs(clock.minutes - lastMinute) > 45) { people.jump(); doors.jump(); } lastMinute = clock.minutes; sky.snap = false; showClock();
+  clock.update(dt); weather.update(dt, sky.snap); sky.update(dt, camera.position, sky.snap); if (Math.abs(clock.minutes - lastMinute) > 45) { people.jump(); doors.jump(); street.jump(); } lastMinute = clock.minutes; sky.snap = false; showClock();
   // Shadow box follows the view, snapped to texels so edges do not crawl.
   const dir = camera.getWorldDirection(new THREE.Vector3()), R = walking ? 80 : Math.min(1500, Math.max(150, camera.position.distanceTo(orbit.target) * 1.15)), c = walking ? new THREE.Vector3(me.x, 0, me.z).addScaledVector(dir, 45) : orbit.target.clone();
   const tx = R * 2 / sun.shadow.mapSize.x * 8; c.set(Math.round(c.x / tx) * tx, 0, Math.round(c.z / tx) * tx); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 1500);
@@ -168,4 +169,4 @@ renderer.setAnimationLoop(t => { const real = Math.min(1, (t - last) / 1000), dt
   if (real > dt) clock.update(real - dt); // the clock keeps real time even when drawing is slow
   TIME.value = t / 1000; step(Math.max(0, dt)); render(); });
 $('load').remove();
-if (import.meta.env.DEV) window.game = { ink, keys, clock, weather, sky, look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, people, critters, fx, audio, cafe, doors, settings, post, build, library, instance, TIME, cars: street.cars, nearestStreet, step };
+if (import.meta.env.DEV) window.game = { ink, keys, clock, weather, sky, look, setWalk, camera, orbit, places, frame: (n = 1) => { const a = performance.now(); for (let i = 0; i < n; i++) { step(.016); render(); } renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return { ms: (performance.now() - a) / n, ...stats }; }, turn: (y, p = 0) => { me.yaw = y; me.pitch = p; }, blocked, keys, me, world, people, critters, fx, audio, cafe, doors, settings, post, build, library, instance, TIME, cars: street.cars, street, nearestStreet, step };

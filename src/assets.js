@@ -85,7 +85,7 @@ const loader = new GLTFLoader(), files = new Map(), clips = new Map();
 export const clipsOf = id => clips.get(id) || [];
 
 /** Plain float copy of a mesh in its parent's space, so parts with different storage can be merged. */
-function bake(mesh, m) {
+export function bake(mesh, m) {
   let g = mesh.geometry; if (g.index) g = g.toNonIndexed();
   const out = new THREE.BufferGeometry(), n = g.attributes.position.count;
   for (const k of ['position', 'normal', 'color']) { const s = g.attributes[k], a = new Float32Array(n * 3); for (let i = 0; i < n; i++) s ? a.set([s.getX(i), s.getY(i), s.getZ(i)], i * 3) : a.fill(1, i * 3, i * 3 + 3); out.setAttribute(k, new THREE.BufferAttribute(a, 3)); }

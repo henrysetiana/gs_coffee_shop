@@ -29,7 +29,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
 
   // ---------- collision ----------
   const wall = (x, z, r, skip) => world.doors?.solid(x, z, r) || solid(x, z) || world.solid(x, z, 0, skip) || (r && (solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r) || world.solid(x, z, r, skip)));
-  const carHit = (x, z, r) => cars.find(c => Math.hypot(c.x - x, c.z - z) < r + 1.5) || crowd.find(p => Math.hypot(p.x - x, p.z - z) < .4);
+  const carHit = (x, z, r) => cars.find(c => Math.hypot(c.x - x, c.z - z) < r + (c.bike ? .6 : 1.5)) || crowd.find(p => Math.hypot(p.x - x, p.z - z) < .4);
   const free = (x, z) => !wall(x, z, .32);
   /** Points around the outline of a vehicle. */
   function boxHits(it, x, z, h) {

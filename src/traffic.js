@@ -1,37 +1,30 @@
-// Ambient cars that follow the real road graph (left-hand traffic).
-import * as THREE from 'three';
-import { sketchMaterial } from './style.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { parts, pts } from './city.js';
+// Traffic on the road: the vehicles of vehicles.js, driven by the rules of drive.js.
+import { sd, ZEBRA } from './plaza.js';
+import { createDrive } from './drive.js';
+import { createFleet } from './vehicles.js';
+import { pts } from './city.js';
 
-export function traffic(map, scene, count = 420) {
-  const ways = [], starts = new Map();
-  const add = (p, r) => { const w = { p, w: r.w, o: r.o, v: r.w > 8 ? 13 : 9 }; ways.push(w); const k = p[0].join(); starts.has(k) ? starts.get(k).push(w) : starts.set(k, [w]); };
-  for (const r of map.roads) if (r.k === 0) { const p = pts(r.p); add(p, r); if (!r.o) add([...p].reverse(), r); }
-  const box = (x, y, z, X, Y, Z) => new RoundedBoxGeometry(x, y, z, 3, Math.min(x, y, z) * .38).translate(X, Y, Z), wheel = (x, z) => new THREE.CylinderGeometry(.36, .36, .25, 16).rotateZ(Math.PI / 2).translate(x, .34, z);
-  const geo = parts([box(1.75, .65, 4.1, 0, .72, 0), '#ffffff'], [box(1.55, .62, 2.3, 0, 1.33, .25), '#51727a'], [box(1.5, .16, 2, 0, 1.66, .25), '#ffffff'], [box(1.5, .12, .1, 0, .5, -2.05), '#5a5560'], [box(1.5, .12, .1, 0, .5, 2.05), '#5a5560'], ...[[-.8, 1.3], [.8, 1.3], [-.8, -1.3], [.8, -1.3]].map(a => [wheel(...a), '#2c2622']));
-  const lit = parts(...[-.58, .58].flatMap(x => [[box(.3, .18, .08, x, .78, -2.03), '#fff0b8'], [box(.3, .16, .08, x, .8, 2.03), '#d9574a']])); // lamps are not tinted with the colour of the car, or they would not glow
-  const mesh = new THREE.InstancedMesh(geo, sketchMaterial({ vertexColors: true, wash: .05 }), count), lamps = new THREE.InstancedMesh(lit, sketchMaterial({ vertexColors: true, wash: 0, hatch: 0, glow: [['#fff0b8', 'x'], ['#d9574a', 'x']] }), count); lamps.frustumCulled = false; lamps.instanceMatrix = mesh.instanceMatrix; mesh.castShadow = true; mesh.frustumCulled = false;
-  const cols = ['#f4f0e4', '#f4f0e4', '#c9ccc8', '#474747', '#b8412f', '#e3a93d', '#3f7480', '#8a9a5b'].map(c => new THREE.Color(c)), pickWay = () => ways[Math.floor(Math.random() * ways.length)];
-  const cars = Array.from({ length: count }, (_, i) => { mesh.setColorAt(i, cols[i % cols.length]); return { w: pickWay(), i: 1, s: 0, v: .8 + Math.random() * .4, a: 0, side: Math.random() }; });
-  scene.add(mesh, lamps);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), one = new THREE.Vector3(.8, .8, .8); // cars are sized to the people
-  /** `you` is the player on the street: cars brake for them, for everyone at a crossing, and for the car in front. */
-  const step = (dt, you, crossing = []) => {
-    cars.forEach((c, n) => {
-      let go = 1; if (you && c.x !== undefined) { const dx = you.x - c.x, dz = you.z - c.z, fx = -Math.sin(c.a), fz = -Math.cos(c.a), ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (ahead > 0 && ahead < 11 && side < 1.9) go = 0; }
-      if (c.x !== undefined) { const fx = -Math.sin(c.a), fz = -Math.cos(c.a);
-        for (const p of crossing) { const dx = p.x - c.x, dz = p.z - c.z, ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (side < 5.5 && ahead > 4.2 && ahead < 9.5 || side < 1.3 && ahead > 0 && ahead <= 4.2) go = 0; }
-        for (const o of cars) { if (o === c || o.x === undefined || Math.cos(o.a - c.a) < .5) continue; const dx = o.x - c.x, dz = o.z - c.z, ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (side < 1.5 && ahead > 0 && ahead < 9) go = Math.min(go, Math.max(0, (ahead - 5) / 4)); } }
-      c.go = (c.go ?? 1) + (go - (c.go ?? 1)) * Math.min(1, dt * 6);
-      c.s += c.w.v * c.v * c.go * dt; let a, b, L;
-      for (let g = 0; g < 50; g++) { a = c.w.p[c.i - 1]; b = c.w.p[c.i]; L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (c.s <= L) break; c.s -= L; if (++c.i >= c.w.p.length) { const nx = starts.get(c.w.p.at(-1).join())?.filter(w => w.p[1].join() !== c.w.p.at(-2).join()); c.w = nx?.length ? nx[Math.floor(Math.random() * nx.length)] : pickWay(); c.i = 1; } }
-      const dx = (b[0] - a[0]) / (L || 1), dz = (b[1] - a[1]) / (L || 1), off = c.w.o ? (c.side < .5 ? -1 : 1) * c.w.w * .23 : c.w.w * .25;
-      const t = Math.atan2(-dx, -dz); let d = t - c.a; d = Math.atan2(Math.sin(d), Math.cos(d)); c.a += d * Math.min(1, dt * 5);
-      c.x = a[0] + dx * c.s + dz * off; c.z = a[1] + dz * c.s - dx * off;
-      m.compose(pos.set(c.x, 0, c.z), q.setFromAxisAngle(up, c.a), one); mesh.setMatrixAt(n, m);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
+export async function traffic(map, scene, { world, clock, weather }, count = 27) {
+  const make = await createFleet(), drive = createDrive(map.roads.filter(r => r.k === 0).map(r => ({ p: pts(r.p), w: r.w, o: r.o }))), cars = drive.list, rnd = (a, b) => a + Math.random() * (b - a); let parked = [], age = 9, blinkT = 0;
+  for (let k = 0; k < count; k++) { const o = await make(k); o.root.visible = false; scene.add(o.root); drive.add({ L: o.L, W: o.W, bike: o.bike, v0: rnd(...o.v), front: o.front, body: o }); }
+  drive.fill(clock.hour);
+  const api = {
+    cars, drive, onHorn: null,
+    /** The clock jumped: as many on the road as belong to this hour. */
+    jump() { drive.fill(clock.hour); },
+    /** `you` is the player on the street; `crossing` = everyone waiting at or walking over a zebra. */
+    step(dt, you, crossing = []) {
+      if ((age += dt) > 1) { age = 0; parked = world.items.filter(i => i.drive && i.obj && i !== you?.on).map(i => ({ x: i.obj.position.x, z: i.obj.position.z, a: i.obj.rotation.y + Math.PI, v: 0, L: (i.box.max.z - i.box.min.z) * i.obj.scale.x, W: (i.box.max.x - i.box.min.x) * i.obj.scale.x })).filter(p => { const d = sd(p.x, p.z)[1]; return d > 16.5; }); }
+      const extra = parked.slice(); if (you) { const on = you.on; extra.push(on ? { you: true, x: you.x, z: you.z, a: you.h + Math.PI, v: Math.max(0, you.v), L: (on.box.max.z - on.box.min.z) * on.obj.scale.x, W: (on.box.max.x - on.box.min.x) * on.obj.scale.x } : { you: true, x: you.x, z: you.z, v: 0, L: .6, W: .9 }); }
+      for (let left = dt; left > 1e-4; left -= .05) drive.step(Math.min(.05, left), { hour: clock.hour, rain: weather.mix.rain, walkers: crossing, extra, full: weather.mix.rain > .5 ? .85 : 1 });
+      blinkT += dt; const flash = blinkT % .8 < .42;
+      for (const c of cars) { const o = c.body; if (!(o.root.visible = !!c.r)) continue;
+        const grow = Math.min(1, c.age * 2.5 + .02, (c.r.n - 2 - c.s) * .5 + .02); o.root.scale.setScalar(grow); // arrive and leave at the edge of the map
+        o.root.position.set(c.x, 0, c.z); o.root.rotation.set(0, c.a + Math.PI, c.bike ? -Math.max(-.5, Math.min(.5, c.lean)) : 0); for (const w of o.wheels) w.w.rotation.x = (w.w.rotation.x + c.v * dt / w.r) % (Math.PI * 2);
+        if (!c.bike) { o.dip = (o.dip || 0) + (-c.acc * .006 - (o.dip || 0)) * Math.min(1, dt * 5); o.sprung.rotation.x = o.dip; o.sprung.rotation.z = Math.max(-.04, Math.min(.04, c.lean * .18)); } // the nose dips when braking
+        o.brake.visible = c.brake; o.blink[0].visible = flash && c.sign < 0; o.blink[1].visible = flash && c.sign > 0;
+        if (c.who?.you && c.stuck > 2.5 && (c.horn = (c.horn || 0) - dt) < 0) { c.horn = rnd(3, 7); api.onHorn?.(c); } }
+    },
   };
-  return { step, cars };
+  return api;
 }

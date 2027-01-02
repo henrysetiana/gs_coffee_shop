@@ -84,7 +84,7 @@ export function createSky({ scene, ink, renderer, clock, weather, world, cars, m
       it.lamps.forEach((l, n) => { const [x, y, z] = l.at, open = !l.shop || l.shop === 'always' || lit(l.shop, h); put(id + n * 2, l, o.position.x + (x * C + z * S) * s, o.position.y + y * s, o.position.z + (z * C - x * S) * s, yaw, s, open ? dark > own ? 1 : l.room ? .22 : 0 : 0); });
       if (me?.on === it) put('me', it.drive.kind === 'bike' ? BIKE : CAR, o.position.x + S * it.box.max.z * s, o.position.y + it.box.max.y * s * .45, o.position.z + C * it.box.max.z * s, yaw, 1, +(dark > .36));
     }
-    cars.forEach((q, n) => { if (q.x !== undefined) put('c' + n, CAR, q.x - Math.sin(q.a) * 1.7, .62, q.z - Math.cos(q.a) * 1.7, q.a + Math.PI, 1, +(dark > .36)); });
+    cars.forEach((q, n) => { if (q.x !== undefined) put('c' + n, q.bike ? BIKE : CAR, q.x - Math.sin(q.a) * (q.front + .1), .62, q.z - Math.cos(q.a) * (q.front + .1), q.a + Math.PI, 1, +(dark > .36)); });
     list.sort((a, b) => a.near - b.near); const n = u.lampN.value = Math.min(MAX, list.length), tile = shadows.assign(list.slice(0, n).filter(q => q.l.cast && q.me < 26).sort((a, b) => a.me - b.me));
     for (let i = 0; i < n; i++) { const q = list[i], fade = list.length > MAX && i > MAX - 5 ? (MAX - i) / 5 : 1, room = q.l.room, k = q.p * fade; P[i].set(q.x, q.y, q.z, q.r); K[i].set(q.c.r * k, q.c.g * k, q.c.b * k, (q.l.halo || 0) / q.l.power); if (room) A[i].set(room[0] * q.size, room[1] * q.size, room[2] * q.size, q.yaw); else A[i].set(...q.dir, q.cos); E[i].set(tile(q.key), q.l.beam || 0, room ? 1 : 0, cl((26 - q.me) / 6)); }
   }
