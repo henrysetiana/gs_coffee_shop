@@ -1,7 +1,7 @@
 // The person you control: walking, running, jumping, and riding any vehicle placed on the map.
 // Models face +z, so heading h points along (sin h, cos h) and a left turn increases h.
 import * as THREE from 'three';
-import { clipsOf, instance, library } from './assets.js';
+import { instance, library, movesIn } from './assets.js';
 
 const DEFAULT = 'student-in-a-hoodie-7c8223', turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k);
 const TUNE = { bike: { top: 25, push: 7.5, brake: 15, steer: .6 }, car: { top: 28, push: 6, brake: 16, steer: .58 } };
@@ -13,17 +13,19 @@ async function ridingClip(name) {
 
 export async function createPlayer({ scene, camera, world, solid, heightAt, keep, keys, cars, clock, crowd = [] }) {
   const ride = { car: await ridingClip('driving'), bike: await ridingClip('ride') }, UP = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), q = new THREE.Quaternion();
-  const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 4, eye: false, on: null, person: null, near: null, seat: null, chair: null, work: null };
+  const me = { x: 0, y: 0, z: 0, h: 0, vy: 0, v: 0, floor: 0, yaw: 0, pitch: -.22, dist: 4, eye: false, on: null, person: null, near: null, seat: null, chair: null, work: null, slouch: false };
   const eyes = new THREE.Vector3(), root = me.root = new THREE.Group(); root.visible = false; scene.add(root);
   let body, hips, mood, still = 0, mixer, acts = {}, now, idle = 0;
 
   function play(name, speed = 1) { const a = acts[name] || acts.Idle; if (!a) return; a.timeScale = speed; if (a === now) return; a.reset().setEffectiveWeight(1).play(); if (now) now.crossFadeTo(a, .2, false); now = a; }
+  const learn = () => { acts = {}; for (const c of [...movesIn(me.person, me.slouch), ride.car, ride.bike]) acts[c.name] = mixer.clipAction(c); };
+  /** Stand upright or slouch; changes smoothly, in the middle of a step if need be. */
+  me.posture = slouch => { if (slouch === me.slouch) return; me.slouch = slouch; if (!now) return; const { name } = now.getClip(), t = now.time; learn(); if (acts[name] !== now) { play(name, now.timeScale); now.time = t; } };
   /** Play as any person in the library. */
   me.become = async id => {
     if (!library.get(id)?.rig) id = DEFAULT;
     const n = await instance(id); if (body) body.removeFromParent();
-    body = n.obj; mood = n.moods[0]?.m; me.person = id; hips = body.getObjectByName('Hips'); root.add(body); mixer = new THREE.AnimationMixer(body); acts = {}; now = null;
-    for (const c of [...clipsOf(id), ride.car, ride.bike]) acts[c.name] = mixer.clipAction(c);
+    body = n.obj; mood = n.moods[0]?.m; me.person = id; hips = body.getObjectByName('Hips'); root.add(body); mixer = new THREE.AnimationMixer(body); now = null; learn();
     play('Idle'); if (me.on) seat(); localStorage.setItem('gs-person', id);
   };
 

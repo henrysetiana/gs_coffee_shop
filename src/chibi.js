@@ -40,10 +40,10 @@ function upright(name, tracks) {
     t.times.forEach((x, i) => whole(p, x).invert().multiply(turnOf(p).clone().invert()).multiply(turnOf(b)).multiply(whole(b, x)).toArray(v, i * 4)); return new THREE.QuaternionKeyframeTrack(t.name, t.times, v);
   });
 }
-/** Fit a clip made for an adult rig: keep every rotation, and scale only the sway of the hips. */
-export function fitClip(clip, hipsY) {
+/** Fit a clip made for an adult rig: keep every rotation, and scale only the sway of the hips. Then stand up straight, unless this is for someone who slouches. */
+export function fitClip(clip, hipsY, slouch = false) {
   const tracks = []; for (const t of clip.tracks) { if (t.name.endsWith('.quaternion')) tracks.push(together(t)); else if (t.name === 'Hips.position') { const v = Float32Array.from(t.values), k = .68; for (let i = 0; i < v.length; i += 3) { v[i] *= k; v[i + 1] = BONES.Hips[2] + (v[i + 1] - hipsY) * k; v[i + 2] *= k; } tracks.push(new THREE.VectorKeyframeTrack(t.name, t.times, v)); } }
-  return new THREE.AnimationClip(clip.name, clip.duration, upright(clip.name, tracks));
+  return new THREE.AnimationClip(clip.name, clip.duration, slouch ? tracks : upright(clip.name, tracks));
 }
 
 /** Height of the hip joint when standing, and how far it stays above a seat. */
@@ -304,16 +304,16 @@ const OUTFITS = {
 const EXTRAS = { pack: B => pack(B, '#e3a93d', '#b97f24'), packBlue: B => pack(B, '#4f7fa8', '#345a80'), packPink: B => pack(B, '#e59ab0', '#b9657f'), tote: B => tote(B, '#f2c14e', '#e0523f'), sling: B => sling(B, '#7a4a34', '#a5713f'), glasses: B => glasses(B, '#3b2a33'), cap: B => baseballCap(B, '#d9574a', '#a53a36'), straw: B => strawHat(B, '#ecd08c', '#d9574a'), peci: B => peci(B, '#2c2a33'),
   helmBlack: B => helmet(B, '#33363d', '#c9ccc8', '#22242a'), helmWhite: B => helmet(B, '#f0ece0', '#c8553d', '#4a4d55'), helmRed: B => helmet(B, '#c2402f', '#f4efdd', '#2a2d33'), helmBlue: B => helmet(B, '#3f6f94', '#f4efdd', '#2a2d33'), helmPink: B => helmet(B, '#e59ab0', '#fff6ee', '#6b4a58') };
 
-/** Everyone in the library. wear + face + style + extras can be combined freely; try combinations on /cast.html. */
+/** Everyone in the library. wear + face + style + extras + posture can be combined freely; try combinations on /cast.html. posture: 'slouch' hunches forward with bent knees; left out, they stand upright. */
 export const CAST = {
   'student-in-a-hoodie-7c8223': { title: 'Hoodie, male', face: 'oval', male: 1, wear: 'hoodie', style: 'messy', skin: '#f6c9a2', hair: '#7a4a35', iris: '#8a5a2c', rest: ['neutral', 'neutral', 'calm', 'focused', 'thinking'], near: ['smile'] },
   'hoodie-f': { title: 'Hoodie, female', face: 'oval', wear: 'hoodie', style: 'twin', clip: '#f0c04a', skin: '#f9d3b4', hair: '#4b4a6a', iris: '#7a5aa8', rest: ['smug', 'happy', 'neutral', 'excited', 'annoyed'], near: ['excited', 'smug'] },
-  'sma-m': { title: 'Student SMA, male', face: 'oval', male: 1, wear: 'sma', style: 'curtain', extras: ['packBlue'], skin: '#e6b085', hair: '#3f3a48', iris: '#6b4a2e', rest: ['sleepy', 'neutral', 'yawn', 'smug', 'talking'], near: ['neutral', 'surprised'] },
+  'sma-m': { posture: 'slouch', title: 'Student SMA, male', face: 'oval', male: 1, wear: 'sma', style: 'curtain', extras: ['packBlue'], skin: '#e6b085', hair: '#3f3a48', iris: '#6b4a2e', rest: ['sleepy', 'neutral', 'yawn', 'smug', 'talking'], near: ['neutral', 'surprised'] },
   'student-with-a-backpack-base': { title: 'Student SMA, female', face: 'oval', wear: 'sma', style: 'pony', extras: ['pack'], skin: '#f3c49c', hair: '#5b3f4c', iris: '#a8613a', rest: ['annoyed', 'excited', 'smug', 'neutral', 'sad', 'happy'], near: ['shy'] },
   'sma-hijab': { title: 'Student SMA, hijab', face: 'round', wear: 'sma', hijab: '#f6f3ea', extras: ['packPink'], skin: '#eab88c', hair: '#3a2a2a', iris: '#6b4630', rest: ['focused', 'calm', 'thinking', 'talking'], near: ['smile', 'shy'] },
   'smp-m': { title: 'Student SMP, male', face: 'round', male: 1, size: .92, wear: 'smp', style: 'crew', extras: ['pack'], skin: '#d99e70', hair: '#3c3540', iris: '#5b4634', rest: ['excited', 'happy', 'thinking', 'neutral'], near: ['excited', 'surprised'] },
-  'smp-f': { title: 'Student SMP, female', face: 'pear', size: .92, wear: 'smp', style: 'braid', extras: ['glasses', 'packPink'], skin: '#f6c9a2', hair: '#6a4436', iris: '#5f7f4a', rest: ['focused', 'shy', 'thinking', 'worried', 'neutral'], near: ['shy', 'surprised'] },
-  'food-delivery-rider-base': { title: 'Ojol rider, male', face: 'square', male: 1, brow: 9, wear: 'ojol', style: 'under', box: 1, skin: '#d99e70', hair: '#453d50', iris: '#6b4a2e', rest: ['worried', 'annoyed', 'focused', 'neutral', 'yawn'], near: ['worried', 'talking'] },
+  'smp-f': { posture: 'slouch', title: 'Student SMP, female', face: 'pear', size: .92, wear: 'smp', style: 'braid', extras: ['glasses', 'packPink'], skin: '#f6c9a2', hair: '#6a4436', iris: '#5f7f4a', rest: ['focused', 'shy', 'thinking', 'worried', 'neutral'], near: ['shy', 'surprised'] },
+  'food-delivery-rider-base': { posture: 'slouch', title: 'Ojol rider, male', face: 'square', male: 1, brow: 9, wear: 'ojol', style: 'under', box: 1, skin: '#d99e70', hair: '#453d50', iris: '#6b4a2e', rest: ['worried', 'annoyed', 'focused', 'neutral', 'yawn'], near: ['worried', 'talking'] },
   'ojol-f': { title: 'Ojol rider, female', face: 'pear', wear: 'ojol', style: 'low', clip: '#f0c04a', skin: '#eab88c', hair: '#5a3a34', iris: '#8a5a2c', rest: ['focused', 'smile', 'neutral', 'talking', 'thinking'], near: ['smile', 'happy'] },
   'ojol-hijab': { title: 'Ojol rider, hijab', face: 'round', wear: 'ojol', hijab: '#4a4f5e', box: 1, skin: '#f0c198', hair: '#3a2a2a', iris: '#5b4634', rest: ['calm', 'focused', 'worried', 'neutral'], near: ['smile', 'talking'] },
   'barista-505240': { title: 'Barista, male', face: 'square', male: 1, wear: 'barista', style: 'parted', skin: '#eab88c', hair: '#4d4358', iris: '#4f7a4a', rest: ['focused', 'focused', 'neutral', 'thinking', 'talking', 'calm'], near: ['smile', 'happy', 'talking'] },
@@ -322,7 +322,7 @@ export const CAST = {
   'cafe-customer-ca7e8e': { title: 'Casual, female', face: 'oval', wear: 'casual', style: 'bob', clip: '#f6d04d', skin: '#fbd9bd', hair: '#b0623c', iris: '#3f7f8c', rest: ['calm', 'thinking', 'neutral', 'sleepy', 'happy'], near: ['surprised', 'smug', 'smile'] },
   'man-walking-base': { title: 'Batik, male', face: 'square', male: 1, brow: 9, eye: 1.06, bare: 1, size: 1.04, wear: 'batik', style: 'spiky', skin: '#e6b085', hair: '#5a4a48', iris: '#5b4634', rest: ['neutral', 'annoyed', 'yawn', 'thinking', 'sleepy'], near: ['neutral', 'annoyed', 'surprised'] },
   'batik-f': { title: 'Batik, female', face: 'pear', size: 1.02, wear: 'batik', style: 'wavy', extras: ['sling'], skin: '#eab88c', hair: '#54362f', iris: '#7a5236', rest: ['calm', 'smile', 'neutral', 'thinking'], near: ['smile', 'talking'] },
-  'office-m': { title: 'Office, male', face: 'square', male: 1, bare: 1, size: 1.05, wear: 'office', style: 'knot', extras: ['glasses'], skin: '#f3c49c', hair: '#3f3c4a', iris: '#4f6a80', rest: ['worried', 'sleepy', 'focused', 'annoyed', 'yawn'], near: ['neutral', 'worried'] },
+  'office-m': { posture: 'slouch', title: 'Office, male', face: 'square', male: 1, bare: 1, size: 1.05, wear: 'office', style: 'knot', extras: ['glasses'], skin: '#f3c49c', hair: '#3f3c4a', iris: '#4f6a80', rest: ['worried', 'sleepy', 'focused', 'annoyed', 'yawn'], near: ['neutral', 'worried'] },
   'office-f': { title: 'Office, female', face: 'oval', size: 1.02, wear: 'office', style: 'long', skin: '#fbd9bd', hair: '#463a4c', iris: '#6a5a8c', rest: ['neutral', 'annoyed', 'focused', 'thinking', 'talking'], near: ['neutral', 'smile'] },
   'sport-m': { title: 'Sport, male', face: 'square', male: 1, wear: 'sport', style: 'under', extras: ['cap'], skin: '#cf9468', hair: '#3c3540', iris: '#5b4634', rest: ['excited', 'focused', 'happy', 'neutral'], near: ['happy', 'excited'] },
   'sport-f': { title: 'Sport, female', face: 'square', wear: 'sport', style: 'pony', clip: '#8fd0c8', skin: '#e3ab80', hair: '#3f3644', iris: '#4f7a6a', rest: ['focused', 'excited', 'neutral', 'smile'], near: ['happy', 'surprised'] },
@@ -334,13 +334,13 @@ export const CAST = {
   'kopi-merah': { title: 'Coffee corner, red, female', face: 'oval', wear: 'polo', main: '#6b4636', low: '#f2c23a', trim: '#d03a30', apron: '#a8332a', style: 'bun', clip: '#f2c23a', skin: '#f3c49c', hair: '#54362f', iris: '#8a5a2c', rest: ['focused', 'smile', 'calm', 'talking'], near: ['happy', 'smile'] },
   'koki': { title: 'Noodle cook, male', face: 'square', male: 1, wear: 'polo', main: '#f4f0e2', low: '#c8553d', trim: '#f4f0e2', apron: '#c8553d', style: 'under', skin: '#cf9468', hair: '#4a3f48', iris: '#5b4634', rest: ['focused', 'happy', 'smile', 'neutral'], near: ['happy', 'talking'] },
   'laundry-f': { title: 'Laundry assistant, female', face: 'round', wear: 'polo', main: '#57a39a', low: '#f4f4ec', trim: '#f4f4ec', style: 'pony', skin: '#e6b085', hair: '#4a3832', iris: '#6b4630', rest: ['calm', 'neutral', 'sleepy', 'smile'], near: ['smile', 'talking'] },
-  'fotokopi-m': { title: 'Copy shop assistant, male', face: 'oval', male: 1, wear: 'polo', main: '#e2a03f', low: '#4a443c', trim: '#f4f4ec', style: 'messy', extras: ['glasses'], skin: '#eab88c', hair: '#3a343e', iris: '#5b4634', rest: ['neutral', 'thinking', 'yawn', 'focused'], near: ['neutral', 'smile'] },
+  'fotokopi-m': { posture: 'slouch', title: 'Copy shop assistant, male', face: 'oval', male: 1, wear: 'polo', main: '#e2a03f', low: '#4a443c', trim: '#f4f4ec', style: 'messy', extras: ['glasses'], skin: '#eab88c', hair: '#3a343e', iris: '#5b4634', rest: ['neutral', 'thinking', 'yawn', 'focused'], near: ['neutral', 'smile'] },
   'dokter-gigi': { title: 'Dentist, hijab', face: 'oval', wear: 'polo', main: '#f4f8f6', low: '#8fd0c8', trim: '#f4f8f6', hijab: '#8fc8c0', extras: ['glasses'], skin: '#f3c49c', hair: '#3a2a2a', iris: '#4f7a6a', rest: ['calm', 'smile', 'focused', 'talking'], near: ['smile', 'happy', 'talking'] },
   'holiday-m': { title: 'Holiday, male', face: 'oval', male: 1, wear: 'holiday', style: 'curtain', extras: ['sling'], skin: '#eab88c', hair: '#a5683c', iris: '#3f7f8c', rest: ['happy', 'calm', 'smug', 'excited'], near: ['happy', 'smug'] },
   'holiday-f': { title: 'Holiday, female', face: 'round', wear: 'holiday', style: 'long', extras: ['straw'], skin: '#f9d3b4', hair: '#8a5438', iris: '#4f8a5c', rest: ['happy', 'excited', 'calm', 'thinking'], near: ['excited', 'happy'] },
 };
 /** What the mixer on /cast.html can choose from. */
-export const WARDROBE = { wear: Object.keys(OUTFITS), face: Object.keys(SHAPES), style: [...Object.keys(HAIR), 'hijab'], extras: Object.keys(EXTRAS) };
+export const WARDROBE = { wear: Object.keys(OUTFITS), face: Object.keys(SHAPES), style: [...Object.keys(HAIR), 'hijab'], extras: Object.keys(EXTRAS), posture: ['upright', 'slouch'] };
 
 const cloth = sketchMaterial({ vertexColors: true, side: THREE.DoubleSide, wash: 0, hatch: .05, figure: true });
 // Coloured line art: a slightly larger dark copy of the body seen from the inside.

@@ -94,6 +94,7 @@ street.onHorn = c => audio.play.horn?.(c);
 const cafe = people.cafe = createCafe({ me, people, clock, audio });
 const sky = createSky({ shadows, scene, ink, renderer, clock, weather, world, cars: street.cars, me }), { sun, dir: SUN } = sky, showClock = clockView(clock, weather), rain = createRain(scene, (x, z) => Math.max(world.roof(x, z), hit(x, z)?.h || 0)), drop = new THREE.Color();
 settings.onChange(s => {
+  me.posture(s.slouch);
   for (const k of ['bloom', 'rays', 'rim', 'reflect', 'mist', 'dof', 'vignette', 'rush', 'flare', 'fringe', 'grain', 'bars']) post.amount[k].value = s[k] ? 1 : 0; post.amount.look.value = LOOKS[s.look][1]; for (const k in fx.on) fx.on[k] = s[k]; $('fps').hidden = !s.fps;
   const u = ink.uniforms; u.uPen.value = +s.pencil; u.uDabs.value = s.dabs ? 1 : 0; u.uPaper.value = +s.paper; u.boil.value = +s.boil;
   if (s.quality === settings.was) return; settings.was = s.quality; const [pr, size, samples, shade] = { low: [.7, 1024, 0, 0], medium: [1, 2048, 4, 1], high: [1.5, 4096, 4, 1] }[s.quality];
@@ -112,7 +113,7 @@ const say = (id, t) => { const el = $(id); if (el.textContent !== t) el.textCont
 function hud() {
   const it = me.on, name = i => library.get(i.a)?.title || 'vehicle';
   say('speed', it ? `${Math.round(Math.abs(me.v) * 3.6)} km/h` : ''); say('prompt', cafe.on ? '' : cafe.near ? 'E – work behind the counter' : it ? Math.abs(me.v) < 4 ? `E – get off the ${name(it)}` : '' : me.seat ? 'E – stand up · 10 min pass' : me.chair ? 'E – sit down' : me.near ? `E – ride the ${name(me.near)}` : cat() ? `E – pet ${cat().name} the cat` : doors.notice);
-  say('help', cafe.on ? '1–9 add · Space stops the timer · Enter serves · E stops working' : it ? 'W S to drive · A D to steer · Space to brake · drag to look · V first person' : 'W A S D to walk · Shift to run · Space to jump · 1–9 expressions · drag to look · V first person');
+  say('help', cafe.on ? '1–9 add · Space stops the timer · Enter serves · E stops working' : it ? 'W S to drive · A D to steer · Space to brake · drag to look · V first person' : 'W A S D walk · Shift run · Space jump · 1–9 faces · C posture · drag to look · V first person');
 }
 const build = createBuilder({ clearTrees, scene, camera, orbit, dom: renderer.domElement, world, me, blocked, onOpen: () => { clock.begin('build', 'Building'); people.hold(true); if (walking) { setWalk(false); look(me.x, me.z, 38); } }, onClose: () => { clock.cancel('build'); people.hold(false); $('help').textContent = MAP_HELP; } });
 $('mode').onclick = e => { setWalk(!walking); e.target.blur(); };
@@ -124,7 +125,7 @@ addEventListener('keydown', e => {
   if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; keys[e.code] = true; if (!e.repeat) held = { code: e.code, n: 0, quiet: 0 }; else if (held?.code === e.code) { held.n++; held.quiet = 0; } if (!e.repeat) { if (e.code === 'KeyO') settings.toggle(); else if (e.code === 'KeyH') document.body.classList.toggle('clean'); else if (e.code === 'KeyP') photo(); } if (e.code === 'Escape' && settings.open) settings.toggle(false); if (!walking) return;
   if (/^(Space|Arrow|Backspace)/.test(e.code)) e.preventDefault(); if (e.repeat) return;
   if (cafe.on && cafe.key(e.code)) { e.preventDefault(); return; }
-  if (e.code === 'KeyE' && cafe.near) cafe.start(); else if (e.code === 'KeyE') { const c = cat(); if (c) { critters.pet(c); me.feel('happy'); } else me.use(); } else if (e.code === 'Space') me.jump(); else if (e.code === 'KeyV') me.eye = !me.eye; else if (FEEL[e.code]) me.feel(FEEL[e.code]);
+  if (e.code === 'KeyE' && cafe.near) cafe.start(); else if (e.code === 'KeyE') { const c = cat(); if (c) { critters.pet(c); me.feel('happy'); } else me.use(); } else if (e.code === 'Space') me.jump(); else if (e.code === 'KeyV') me.eye = !me.eye; else if (e.code === 'KeyC') settings.apply({ slouch: !settings.slouch }); else if (FEEL[e.code]) me.feel(FEEL[e.code]);
 }); addEventListener('keyup', e => { keys[e.code] = false; held = null; });
 // A release can get lost when something else takes the keyboard (a list, a menu, another tab or window), so let go of everything then.
 addEventListener('blur', letGo); addEventListener('contextmenu', letGo); document.addEventListener('visibilitychange', letGo); addEventListener('focusin', e => { if (typing(e)) letGo(); });

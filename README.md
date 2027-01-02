@@ -11,8 +11,8 @@ The look is a hand-drawn picture book: gouache dabs, coloured-pencil lines, wate
 
 - `src/focus.js` – the small area being polished now. Raise `r` (metres) or move `x`, `z` to open more of the city. Placed objects outside it are hidden but stay in `scene.json`.
 - `src/style.js` – `sketchMaterial` (paint, shade, pencil strokes) and `inkPass` (dabs, lines, sky, paper).
-- `src/chibi.js` – the people. Four lists mix freely: `SHAPES` (face shapes: oval, round, square, pear), `OUTFITS` (each with a female and a male cut), `HAIR` and `EXTRAS`. `CAST` combines them into the people in the library; add a line there for a new person.
-- `src/face.js` – painted eyes and mouths, the list of `MOODS`, and how people react to you. Keys 1–9 in Play mode set your own expression.
+- `src/chibi.js` – the people. Four lists mix freely: `SHAPES` (face shapes: oval, round, square, pear), `OUTFITS` (each with a female and a male cut), `HAIR` and `EXTRAS`. `CAST` combines them into the people in the library; add a line there for a new person. `posture: 'slouch'` makes someone hunch forward; without it they stand upright.
+- `src/face.js` – painted eyes and mouths, the list of `MOODS`, and how people react to you. Keys 1–9 in Play mode set your own expression; C switches your own posture.
 - `src/clock.js` – game time (`SPEED`: one game minute per real second). An action stops the clock with `clock.begin('name')`; `clock.done('name')` starts it again and skips ahead by the minutes listed in `ACTIONS`.
 - `src/sky.js` – the colours and light of every hour (`HOURS`), the kinds of `WEATHER`, and when lamps switch on and off; shops follow their opening hours in `src/plaza.js`. Lamps of a model are listed in `MODEL_LAMPS` in `src/assets.js`; workshop parts painted `#fff3cf` (ceiling lamp), `#ffe2a0` or `#ffe0a0` (bulb; the second goes out when the café closes) or `#f0c778` (window) light up by themselves.
 - `src/shadows.js` – soft shadows for the 6 lamps nearest to you; two are redrawn per frame. A lamp in `MODEL_LAMPS` has a place, direction and cone angle, and `cast: true` if it throws shadows.
@@ -25,7 +25,7 @@ The look is a hand-drawn picture book: gouache dabs, coloured-pencil lines, wate
 - `src/cafe.js` – working in Kopi Serpong: `MENU`, `PARTS`, patience, money and the day summary (press E at its counter).
 - `src/rain.js` – raindrops and splashes, kept out from under roofs.
 - Chairs and benches: place a person on one in Build and they sit down; in Play, press E next to one. Sizes that fit the characters are in `FIT`, and places to sit in `SEATS`, both in `src/assets.js`.
-- `/cast.html` on the dev server – everyone up close with every expression, and a mixer to try any outfit, hair, colours and extra together.
+- `/cast.html` on the dev server – everyone up close with every expression, and a mixer to try any outfit, hair, colours, extra and posture together.
 - `src/plants.js` – trees, grass and flowers.
 
 ## Play
