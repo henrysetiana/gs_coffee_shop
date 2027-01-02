@@ -37,7 +37,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   function make(n, item) {
     const body = n.obj.children[0], p = { obj: n.obj, body, mood: n.moods[0]?.m, mixer: n.mixers[0], item, acts: {}, x: n.obj.position.x, z: n.obj.position.z, y: n.obj.position.y, h: n.obj.rotation.y, v: 0, pace: rnd(1, 1.35), taste: Math.random(), path: null, run: null, steps: [], umb: Math.random() < .68, hold: {}, bones: {}, open: 0, roof: 0, seen: 0, stuck: 0, size: body.scale.x };
     for (const b of ['RightHand', 'LeftHand', 'RightArm', 'RightForeArm']) p.bones[b] = n.obj.getObjectByName(b);
-    for (const name of ['Idle', 'Walk', 'Run', 'Sit']) { const c = clipsOf(body.userData.model).find(c => c.name === name); if (c) p.acts[name] = p.mixer.clipAction(c); }
+    for (const name of ['Idle', 'Walk', 'Run', 'Sit', 'Rest']) { const c = clipsOf(body.userData.model).find(c => c.name === name); if (c) p.acts[name] = p.mixer.clipAction(c); }
     return p;
   }
   function play(p, name, speed = 1) { const a = p.acts[name]; if (!a) return; a.timeScale = speed; if (p.act === a) return; a.reset().setEffectiveWeight(1).play(); if (p.act) p.act.crossFadeTo(a, .25, false); p.act = a; }
@@ -54,8 +54,8 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     p.to = [x, z]; p.want = (run || p.hurry ? 3.1 : p.pace) * (last && d < .6 ? .6 : 1); if (d > old - .1 * dt && !(p.kerb && p.halt)) slow += dt; else slow = Math.max(0, slow - dt * 2); old = d; if (slow > 1.5) { slow = 0; if (last && d < 1) return true; p.lost = (p.lost || 0) + 1; if (p.lost > 2) { p.lost = 0; p.ghost = 1.5; } } return false; }; };
   const walk = (p, s, d, run) => { let f; return dt => { if (!f) { const a = nav.path(sd(p.x, p.z), [s, d], p.taste); if (!a) return true; f = follow(p, a.map(q => at(...q)), run); } const was = p.lost, done = f(dt); if (p.lost > was) f = null; return done; }; }; // pushed off the path: look for a new one
   const road = (p, key, inward) => follow(p, (inward ? [...EXITS[key]].reverse() : EXITS[key]).slice(inward ? 1 : 0).map(q => at(q[0], q[1] + rnd(-.5, .5))));
-  function sit(p, c, t) { let age = 0, up = false; const X = p.x, Z = p.z, Y = p.y; return dt => { p.want = 0; age += dt; const k = Math.min(1, age / .5);
-    if (!up) { p.x = X + (c.x - X) * k; p.z = Z + (c.z - Z) * k; p.y = Y + (c.y - Y) * k; p.h = turn(p.h, c.h, dt * 9); p.fixed = true; if (k === 1) p.h = c.h; play(p, 'Sit'); p.body.position.y = world.lift(c.top, p.size) * k; if (age > t || p.closeUp) { up = true; age = 0; } return false; }
+  function sit(p, c, t) { let age = 0, up = false; const X = p.x, Z = p.z, Y = p.y, pose = c.it ? world.pose(c) : p.item?.seated?.pose || 'Sit'; return dt => { p.want = 0; age += dt; const k = Math.min(1, age / .5);
+    if (!up) { p.x = X + (c.x - X) * k; p.z = Z + (c.z - Z) * k; p.y = Y + (c.y - Y) * k; p.h = turn(p.h, c.h, dt * 9); p.fixed = true; if (k === 1) p.h = c.h; play(p, pose); p.body.position.y = world.lift(c.top, p.size) * k; if (age > t || p.closeUp) { up = true; age = 0; } return false; }
     play(p, 'Idle'); p.body.position.y = world.lift(c.top, p.size) * (1 - k); p.x = c.x + (X - c.x) * k; p.z = c.z + (Z - c.z) * k; if (k < 1) return false; p.fixed = false; p.body.position.y = 0; return true; }; }
 
   // ---------- visits ----------
@@ -112,7 +112,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
 
   function start(p, script) { p.undo?.forEach(f => f()); p.undo = []; p.script = script; p.run = null; p.fixed = false; p.want = 0; p.kerb = false; p.live = true; p.closeUp = false; if (!all.includes(p)) all.push(p); }
   function stop(p) { p.undo?.forEach(f => f()); p.undo = []; p.live = false; p.script = p.run = null; p.hurry = false; give(p, 'LeftHand'); give(p, 'RightHand'); p.open = 0; p.body.position.y = 0; const i = all.indexOf(p); if (i >= 0) all.splice(i, 1);
-    if (p.item) { const it = p.item; p.obj.visible = !(it.out = p.goingHome); it.walker = null; world.place(it); p.mixer.stopAllAction(); setPose([p.mixer], it.seated ? 'Sit' : 'Idle'); if (it.seated) { const c = world.seats().find(c => c.it === it.seated.it && c.k[0] === it.seated.x && c.k[1] === it.seated.z); if (c) p.body.position.y = world.lift(c.top, p.size * it.s) / it.s; } } else p.obj.removeFromParent(); }
+    if (p.item) { const it = p.item; p.obj.visible = !(it.out = p.goingHome); it.walker = null; world.place(it); p.mixer.stopAllAction(); setPose([p.mixer], it.seated?.pose || 'Idle'); if (it.seated) { const c = world.seats().find(c => c.it === it.seated.it && c.k[0] === it.seated.x && c.k[1] === it.seated.z); if (c) p.body.position.y = world.lift(c.top, p.size * it.s) / it.s; } } else p.obj.removeFromParent(); }
 
   /** Is it safe to step onto the road? Cars stop for whoever waits at the kerb, so this takes a moment at most. */
   const safe = p => !cars.some(c => { if (c.x === undefined) return false; const dx = p.x - c.x, dz = p.z - c.z, fx = -Math.sin(c.a), fz = -Math.cos(c.a), ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); return ahead > -3 && ahead < 15 && side < 7 && c.go > .12; });
@@ -154,7 +154,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   function shifts(now) {
     for (const it of world.items) { if (!it.obj || it.moods?.length !== 1 || sd(it.x, it.z)[0] < -40) continue; const [s, d] = sd(it.x, it.z); if (s > 60 || Math.abs(d) > 30) continue; const away = home(clock.hour)(it);
       if (now) { if (it.walker) { it.walker.goingHome = away; stop(it.walker); } it.out = away; it.obj.visible = !away; continue; }
-      if (it.walker || away === !!it.out) continue; const p = make({ obj: it.obj, moods: it.moods, mixers: it.mixers }, it); p.act = p.acts[it.seated ? 'Sit' : 'Idle']; p.wear = wearOf(it); p.goingHome = away; it.walker = p; it.out = false; it.obj.visible = true;
+      if (it.walker || away === !!it.out) continue; const p = make({ obj: it.obj, moods: it.moods, mixers: it.mixers }, it); p.act = p.acts[it.seated?.pose || 'Idle']; p.wear = wearOf(it); p.goingHome = away; it.walker = p; it.out = false; it.obj.visible = true;
       start(p, away ? leave(p) : comeBack(p)); if (!away) { p.obj.position.set(p.x, 0, p.z); p.body.position.y = 0; } return; } // one at a time
   }
   /** Closing time: guests get up and go, and whoever was on the way in walks on. */

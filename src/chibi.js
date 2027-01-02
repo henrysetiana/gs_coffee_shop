@@ -28,14 +28,21 @@ export function fitClip(clip, hipsY) {
 
 /** Height of the hip joint when standing, and how far it stays above a seat. */
 export const SIT = { hip: .565, above: .055 };
-/** Sitting upright on a chair: the breathing of the idle movement, with bent legs and the hands in front. */
-export function sitClip(idle, drive) {
+/** Arms that end with the hands flat on the thighs: two straight pieces that meet at an elbow pointing out and back. */
+function lap(S, s) {
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), turned = (along, up) => { const x = along.clone().normalize().multiplyScalar(s), z = x.clone().cross(up).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z)); };
+  const from = V(...BONES[S + 'Arm'].slice(1)), wrist = V(.078 * s, .688, .135), a = .14, b = .13, to = wrist.clone().sub(from), d = to.length(), k = (a * a - b * b + d * d) / (2 * d), n = to.divideScalar(d), pole = V(.75 * s, 0, -.65); pole.addScaledVector(n, -pole.dot(n)).normalize();
+  const elbow = from.clone().addScaledVector(n, k).addScaledVector(pole, Math.sqrt(Math.max(0, a * a - k * k))), A = turned(elbow.clone().sub(from), V(s, .2, 0)), B = turned(wrist.clone().sub(elbow), V(.7 * s, .5, .5)), H = turned(V(-.12 * s, -.12, 1), V(0, 1, 0));
+  return { [S + 'Shoulder']: new THREE.Quaternion(), [S + 'Arm']: A, [S + 'ForeArm']: A.clone().invert().multiply(B), [S + 'Hand']: B.clone().invert().multiply(H) };
+}
+/** Sitting upright on a chair: the breathing of the idle movement, with bent legs and the hands in front ('Sit', at a table) or on the lap ('Rest'). */
+export function sitClip(idle, drive, rest = false) {
   const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), fixed = { Hips: new THREE.Quaternion() }, Q = (x, y = 0) => new THREE.Quaternion().setFromAxisAngle(Y, y * RAD).multiply(new THREE.Quaternion().setFromAxisAngle(X, x * RAD));
-  for (const [S, s] of [['Left', 1], ['Right', -1]]) { fixed[S + 'UpLeg'] = Q(-84, 5 * s); fixed[S + 'Leg'] = Q(80); fixed[S + 'Foot'] = Q(4); for (const b of ['Arm', 'ForeArm', 'Hand']) fixed[S + b] = new THREE.Quaternion().fromArray(drive.tracks[S + b]); }
+  for (const [S, s] of [['Left', 1], ['Right', -1]]) { fixed[S + 'UpLeg'] = Q(-84, 5 * s); fixed[S + 'Leg'] = Q(80); fixed[S + 'Foot'] = Q(4); if (rest) Object.assign(fixed, lap(S, s)); else for (const b of ['Arm', 'ForeArm', 'Hand']) fixed[S + b] = new THREE.Quaternion().fromArray(drive.tracks[S + b]); }
   const tracks = idle.tracks.filter(t => t.name.endsWith('.quaternion') && !fixed[t.name.split('.')[0]]);
   for (const [b, q] of Object.entries(fixed)) tracks.push(new THREE.QuaternionKeyframeTrack(b + '.quaternion', [0, idle.duration], [...q.toArray(), ...q.toArray()]));
   tracks.push(new THREE.VectorKeyframeTrack('Hips.position', [0, idle.duration], [...BONES.Hips.slice(1), ...BONES.Hips.slice(1)]));
-  return new THREE.AnimationClip('Sit', idle.duration, tracks);
+  return new THREE.AnimationClip(rest ? 'Rest' : 'Sit', idle.duration, tracks);
 }
 
 // ---------- modelling helpers ----------

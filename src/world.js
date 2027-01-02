@@ -30,12 +30,14 @@ export async function createWorld(scene) {
     seats() { const out = []; for (const it of items) if (it.obj && it.seats?.length) { const o = it.obj, s = o.scale.x, c = Math.cos(o.rotation.y), n = Math.sin(o.rotation.y); for (const [x, y, z, a] of it.seats) out.push({ x: o.position.x + (x * c + z * n) * s, z: o.position.z + (z * c - x * n) * s, y: o.position.y, top: y * s, h: o.rotation.y + a, by: items.find(p => p.seated?.it === it && p.seated.x === x && p.seated.z === z && !p.out), it, k: [x, z] }); } return out; },
     /** How far to move a person of this size up so that they rest on a seat. */
     lift: (top, size) => top + (SIT.above - SIT.hip) * size,
+    /** How to sit on a seat: hands on the table if there is one in front, otherwise on the lap. */
+    pose: c => world.solid(c.x + Math.sin(c.h) * .5, c.z + Math.cos(c.h) * .5, .05, null, true) ? 'Sit' : 'Rest',
     /** People standing at a chair sit down on it; people moved away from one stand up. */
     settle() {
       const chairs = world.seats(), used = new Set();
       for (const it of items) { if (!it.obj || !it.moods?.length) continue; const body = it.obj.children[0];
         const c = chairs.filter(c => !used.has(c) && Math.abs(it.y - c.y) < .7 && Math.hypot(c.x - it.x, c.z - it.z) < .34).sort((a, b) => Math.hypot(a.x - it.x, a.z - it.z) - Math.hypot(b.x - it.x, b.z - it.z))[0];
-        if (c) { used.add(c); if (!it.seated) setPose(it.mixers, 'Sit'); it.seated = { it: c.it, x: c.k[0], z: c.k[1] }; Object.assign(it, { x: c.x, y: c.y, z: c.z, r: (c.h * 180 / Math.PI % 360 + 360) % 360 }); world.place(it); body.position.y = world.lift(c.top, body.scale.x * it.s) / it.s; }
+        if (c) { used.add(c); const pose = world.pose(c); if (it.seated?.pose !== pose) setPose(it.mixers, pose); it.seated = { it: c.it, x: c.k[0], z: c.k[1], pose }; Object.assign(it, { x: c.x, y: c.y, z: c.z, r: (c.h * 180 / Math.PI % 360 + 360) % 360 }); world.place(it); body.position.y = world.lift(c.top, body.scale.x * it.s) / it.s; }
         else if (it.seated) { it.seated = null; setPose(it.mixers, 'Idle'); body.position.y = 0; } }
     },
     data: () => [...away, ...items.map(({ a, x, y, z, r, s }) => ({ a, x: round(x), y: round(y), z: round(z), r: round(r), s: round(s) }))],

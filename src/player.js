@@ -49,7 +49,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     return best;
   }
   function closestSeat() { let best = null, d = 1.4; for (const c of world.seats()) { const D = Math.hypot(c.x - me.x, c.z - me.z); if (!c.by && Math.abs(c.y - me.y) < .6 && D < d) { d = D; best = c; } } return best; }
-  me.sit = c => { me.seat = { ...c, back: [me.x, me.z] }; me.x = c.x; me.z = c.z; me.y = me.floor = c.y; me.h = c.h; me.v = me.vy = 0; clock.begin('sit'); };
+  me.sit = c => { me.seat = { ...c, pose: world.pose(c), back: [me.x, me.z] }; me.x = c.x; me.z = c.z; me.y = me.floor = c.y; me.h = c.h; me.v = me.vy = 0; clock.begin('sit'); };
   me.stand = () => { if (!me.seat) return; [me.x, me.z] = me.seat.back; me.y = me.floor = world.floorAt(me.x, me.z, me.seat.y + .3); me.seat = null; clock.done('sit'); play('Idle'); };
   function seat() {
     const it = me.on, d = it.drive, b = it.box, w = b.max.x - b.min.x, at = d.seat || (d.kind === 'bike' ? [0, b.max.y * .62, -.25] : [w * .2, b.max.y * .33, b.max.z * .1]);
@@ -73,7 +73,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
   function walk(dt, f, s) {
     if (me.work) { me.x = me.work.x; me.z = me.work.z; me.h = me.work.h; me.v = me.vy = 0; me.y = me.floor = world.floorAt(me.x, me.z, .3); me.near = me.chair = null; play('Idle'); root.position.set(me.x, me.y, me.z); root.rotation.set(0, me.h, 0); return; } // behind a counter
     if (me.seat && (f || s)) me.stand();
-    if (me.seat) { play('Sit'); root.position.set(me.x, me.y + world.lift(me.seat.top, body.children[0].scale.x), me.z); root.rotation.set(0, me.h, 0); return; }
+    if (me.seat) { play(me.seat.pose); root.position.set(me.x, me.y + world.lift(me.seat.top, body.children[0].scale.x), me.z); root.rotation.set(0, me.h, 0); return; }
     const run = down('ShiftLeft', 'ShiftRight'), go = f || s, want = go ? run ? 5.4 : 1.9 : 0; me.v += (want - me.v) * Math.min(1, dt * 9);
     if (go) me.h = turnTo(me.h, Math.atan2(-Math.sin(me.yaw) * f + Math.cos(me.yaw) * s, -Math.cos(me.yaw) * f - Math.sin(me.yaw) * s), dt * 11);
     const dx = Math.sin(me.h) * me.v * dt, dz = Math.cos(me.h) * me.v * dt, stuck = !free(me.x, me.z);

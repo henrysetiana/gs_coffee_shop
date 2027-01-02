@@ -96,7 +96,7 @@ function bake(mesh, m) {
 // Library models that this project draws itself.
 const DRAWN = { 'broad-canopy-shade-tree-e7c4a2': () => { const g = new THREE.Group(), m = new THREE.Mesh(shadeTree(), leafMaterial); m.castShadow = m.receiveShadow = true; g.add(m); return g; } };
 let moves; // one set of movements serves all drawn people
-const movement = () => moves ||= Promise.all([loader.loadAsync('/assets/polyfork/student-in-a-hoodie-7c8223.glb'), json('/assets/clips/driving.json')]).then(([g, drive]) => { const all = g.animations.map(c => fitClip(c, g.scene.getObjectByName('Hips').position.y)); return [...all, sitClip(all.find(c => c.name === 'Idle'), drive)]; });
+const movement = () => moves ||= Promise.all([loader.loadAsync('/assets/polyfork/student-in-a-hoodie-7c8223.glb'), json('/assets/clips/driving.json')]).then(([g, drive]) => { const all = g.animations.map(c => fitClip(c, g.scene.getObjectByName('Hips').position.y)); const idle = all.find(c => c.name === 'Idle'); return [...all, sitClip(idle, drive), sitClip(idle, drive, true)]; });
 function model(id) {
   if (!files.has(id)) { const p = (async () => {
     if (CAST[id]) { clips.set(id, await movement()); const o = person(id); o.userData = { model: id }; return o; }
@@ -190,7 +190,7 @@ export async function instance(id) {
   return { ...t, obj, wheels, steers, mixers, moods };
 }
 
-/** Switch a placed person between 'Idle' and 'Sit'. */
+/** Switch a placed person between 'Idle', 'Sit' and 'Rest'. */
 export function setPose(mixers, name) { for (const m of mixers) { const c = THREE.AnimationClip.findByName(clipsOf(m.getRoot().userData.model), name); if (!c) continue; m.stopAllAction(); m.clipAction(c).play(); m.update(Math.random() * 2); } }
 
 // ---------- thumbnails ----------
