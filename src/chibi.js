@@ -20,10 +20,30 @@ function together(t) {
   const m = /^(Left|Right)(UpLeg|Foot)\./.exec(t.name); if (!m) return t; const a = (m[1] === 'Left' ? -1 : 1) * (m[2] === 'Foot' ? -1 : 1) * 7.5 * Math.PI / 180, k = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a), q = new THREE.Quaternion(), v = Float32Array.from(t.values);
   for (let i = 0; i < v.length; i += 4) q.fromArray(v, i).premultiply(k).toArray(v, i); return new THREE.QuaternionKeyframeTrack(t.name, t.times, v);
 }
+/** How far each part leans forward on average, in degrees. The adult clips poke the neck out and bend the knees, which looks like crouching under a big head. */
+const LEAN = {
+  Idle: { Spine: 0, Spine1: 0, Spine2: 1, Neck: 2, Head: 0, LeftUpLeg: -7, LeftLeg: 2, RightUpLeg: 2, RightLeg: 7 },
+  Walk: { Spine: 2, Spine1: 2, Spine2: 3, Neck: 4, Head: 1 },
+  Run: { Spine: 9, Spine1: 10, Spine2: 12, Neck: 12, Head: 5 } };
+/** Straighten a clip: turn each part back to its LEAN, while arms and feet keep the direction they had. */
+function upright(name, tracks) {
+  const lean = LEAN[name]; if (!lean) return tracks;
+  const X = new THREE.Vector3(1, 0, 0), by = Object.fromEntries(tracks.map(t => [t.name, t])), reads = {}, turns = {}, up = new THREE.Vector3();
+  const local = (b, t) => { const k = by[b + '.quaternion']; return k ? new THREE.Quaternion().fromArray((reads[b] ||= k.createInterpolant()).evaluate(t)) : new THREE.Quaternion(); };
+  const whole = (b, t) => b ? whole(BONES[b][0], t).multiply(local(b, t)) : new THREE.Quaternion();
+  for (const b in lean) { const ts = by[b + '.quaternion'].times; let sum = 0; for (const t of ts) { up.set(0, 1, 0); up.applyQuaternion(whole(b, t)); sum += Math.atan2(up.z, up.y); } turns[b] = new THREE.Quaternion().setFromAxisAngle(X, lean[b] * RAD - sum / ts.length); }
+  const still = new THREE.Quaternion(), turnOf = b => turns[b] || still, ankle = (S, t, q) => { let y = 0; for (const [b, c] of [[S + 'UpLeg', S + 'Leg'], [S + 'Leg', S + 'Foot']]) { up.set(...[1, 2, 3].map(i => BONES[c][i] - BONES[b][i])).applyQuaternion(whole(b, t)); if (q) up.applyQuaternion(turnOf(b)); y += up.y; } return y; };
+  return tracks.map(t => {
+    const [b, kind] = t.name.split('.'), v = Float32Array.from(t.values);
+    if (kind === 'position') { if (lean.LeftLeg !== undefined) t.times.forEach((x, i) => { v[i * 3 + 1] += (ankle('Left', x) - ankle('Left', x, 1) + ankle('Right', x) - ankle('Right', x, 1)) / 2; }); return new THREE.VectorKeyframeTrack(t.name, t.times, v); } // straighter legs are longer
+    const p = BONES[b]?.[0]; if (!p || (!turns[b] && !turns[p])) return t;
+    t.times.forEach((x, i) => whole(p, x).invert().multiply(turnOf(p).clone().invert()).multiply(turnOf(b)).multiply(whole(b, x)).toArray(v, i * 4)); return new THREE.QuaternionKeyframeTrack(t.name, t.times, v);
+  });
+}
 /** Fit a clip made for an adult rig: keep every rotation, and scale only the sway of the hips. */
 export function fitClip(clip, hipsY) {
   const tracks = []; for (const t of clip.tracks) { if (t.name.endsWith('.quaternion')) tracks.push(together(t)); else if (t.name === 'Hips.position') { const v = Float32Array.from(t.values), k = .68; for (let i = 0; i < v.length; i += 3) { v[i] *= k; v[i + 1] = BONES.Hips[2] + (v[i + 1] - hipsY) * k; v[i + 2] *= k; } tracks.push(new THREE.VectorKeyframeTrack(t.name, t.times, v)); } }
-  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+  return new THREE.AnimationClip(clip.name, clip.duration, upright(clip.name, tracks));
 }
 
 /** Height of the hip joint when standing, and how far it stays above a seat. */
