@@ -1,19 +1,21 @@
 // Where people can walk. A grid of 25 cm cells over the plaza, with a shortest-path search on it.
 // Roads can only be crossed on the zebra; walking between parked cars or on the lane costs more than the pavement.
-import { at, sd, ZEBRA } from './plaza.js';
+import { at, sd, UPSTAIRS, ZEBRA } from './plaza.js';
 
 const C = .25, S0 = -7, D0 = -12, W = 196, H = 214, N = W * H;
 /** Ways out of the plaza, and the points to pass on the way to them. */
 export const EXITS = { west: [[-6.5, 16.7], [-25, 16.2], [-47, 14.8]], east: [[41.2, 16.8], [60, 16.6], [80, 17.6]], farWest: [[-6.5, 40], [-25, 41], [-42, 42]], farEast: [[41.2, 40.4], [60, 42], [76, 43.5]] };
 
-export function createNav(world) {
+/** `up`: the floors upstairs instead of the street. */
+export function createNav(world, up = false) {
   const base = new Float32Array(N), g = new Float32Array(N), from = new Int32Array(N), seen = new Int32Array(N), heap = new Int32Array(N * 4), key = new Float32Array(N); let run = 0;
   const cell = (s, d) => { const i = Math.floor((s - S0) / C), j = Math.floor((d - D0) / C); return i < 0 || j < 0 || i >= W || j >= H ? -1 : j * W + i; }, mid = k => [S0 + (k % W + .5) * C, D0 + (Math.floor(k / W) + .5) * C];
   const ground = (s, d) => d > 24.45 && d < 39 || d > 18.05 && d <= 24.45 ? Math.abs(s - ZEBRA.s) < (d > 24.45 && d < 31.1 ? 1.2 : ZEBRA.half) ? 1 : 0 : d >= 39 ? 1 : d > 7 && d < 13.2 ? 1.7 : d > 1.9 && d <= 7 ? 2.4 : d < -.2 ? 1.25 : 1;
+  const open = up ? (s, d) => { if (d > -.2 || d < -11.9) return 0; const p = at(s, d); return world.floorAt(...p, UPSTAIRS) > UPSTAIRS - .1 && !world.solid(...p, .2, null, true, UPSTAIRS) ? 1 : 0; } : (s, d) => { const c = ground(s, d); return c && d < 20 && (world.solid(...at(s, d), .2, null, true) || d < -10 && world.stairs(...at(s, d), .1)) ? 0 : c; };
   const nav = {
     ready: false,
     /** Look again at what stands where. Takes a moment, so only after something was built or moved. */
-    build() { for (let k = 0; k < N; k++) { const [s, d] = mid(k), c = ground(s, d); base[k] = c && d < 20 && world.solid(...at(s, d), .2, null, true) ? 0 : c; }
+    build() { for (let k = 0; k < N; k++) { base[k] = open(...mid(k)); }
       const shut = Uint8Array.from(base, c => c ? 0 : 1); for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) { const k = j * W + i; if (base[k] && (shut[k - 1] || shut[k + 1] || shut[k - W] || shut[k + W] || shut[k - W - 1] || shut[k - W + 1] || shut[k + W - 1] || shut[k + W + 1])) base[k] *= 1.7; } // keep a little distance where there is room
       nav.ready = true; },
     /** Can one walk straight from here to there? The start may be a little off the free ground. */

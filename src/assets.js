@@ -8,6 +8,7 @@ import { CAST, fitClip, person, sitClip } from './chibi.js';
 import { createMood } from './face.js';
 import { leafMaterial, shadeTree } from './plants.js';
 import { stock } from './goods.js';
+import { UPSTAIRS } from './plaza.js';
 
 const DEV = import.meta.env.DEV, json = async (url, or) => { try { const r = await fetch(url, { cache: 'no-store' }); return r.ok && /json/.test(r.headers.get('content-type')) ? await r.json() : or; } catch { return or; } };
 const post = async (path, data) => { const r = await fetch('/__studio/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }), o = await r.json(); if (!r.ok) throw new Error(o.error); return o; };
@@ -35,8 +36,9 @@ function lampsIn(id, parts, box) {
   parts?.forEach(p => { const b = SHAPES[p.k] && BULB[p.color]; if (b) out.push(b(p.p)); });
   // A shop: its room is lit evenly from the ceiling, and light falls out through the front.
   const shop = /^my-ruko-(\w+)/.exec(id)?.[1]; if (shop && shop !== 'sewa') {
-    const w = (box.max.x - box.min.x) / 2, back = parts.find(p => p.k === 'box' && p.s[0] > 4 && p.s[1] > 3.5 && p.s[2] < .2 && p.p[2] > -11.5)?.p[2] ?? -6, hours = ALWAYS.test(shop) ? 'always' : shop, col = ALWAYS.test(shop) ? '#fff1da' : '#ffe0b4';
+    const w = (box.max.x - box.min.x) / 2, back = parts.find(p => p.n === 'Dinding dalam')?.p[2] ?? -6, hours = ALWAYS.test(shop) ? 'always' : shop, col = ALWAYS.test(shop) ? '#fff1da' : '#ffe0b4';
     out.push({ at: [0, 2.1, back / 2 - .05], r: Math.hypot(w, back / 2), col, power: 3.4, room: [w - .05, 1.95, -back / 2 - .02], shop: hours });
+    if (parts.some(p => UPPER.test(p.n))) { const deep = 11.86 + back; out.push({ at: [0, 2.1, back - deep / 2], r: 4, col: '#fff0d6', power: 3, room: [w - .05, 1.95, deep / 2 - .03], shop: hours, seen: 11 }, { at: [0, 5.7, -6], r: 6, col, power: 3.2, room: [w - .08, 1.55, 5.85], shop: hours, seen: 60 }); } // the back room, and upstairs
     for (const x of w > 4 ? [-w / 2, w / 2] : [0]) out.push(lamp([x, 1.9, -.25], 9, '#ffdcae', 7, [0, -.45, 1], 78, { shop: hours }));
   }
   return out;
@@ -154,19 +156,21 @@ export async function buildPart(p) {
 }
 
 // ---------- templates and instances ----------
+// Parts of a building with a special job, known by their name: stairs, the floor upstairs, and doors that stand open.
+const STEP = /^Belakang: anak tangga/, UPPER = /^Atas: lantai/, LEAF = /daun pintu/;
 const cache = new Map(), isWheel = o => /^wheel/i.test(o.name) && !/^wheel/i.test(o.parent?.name || ''), isSteer = o => /^steer/i.test(o.name);
 /** Shapes never move on their own, so all of them in one asset are drawn as one mesh (two with glass). */
 export function joinShapes(root, parts) {
   const set = [[], []]; [...root.children].forEach((o, i) => { if (o.isMesh && (SHAPES[parts[i].k] || parts[i].k === 'goods')) { set[+!!parts[i].glass].push(bake(o, o.matrixWorld)); o.removeFromParent(); } });
   set.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(mergeGeometries(l), MAT[i][+!i]); m.castShadow = !i; m.receiveShadow = true; root.add(m); });
 }
-/** What a walker or a car bumps into: everything between shin and head height, not the crown of a tree. */
-function footprint(root) {
+/** What a walker or a car bumps into: everything between shin and head height, not the crown of a tree. `base`: height of the floor they stand on. */
+function footprint(root, base = 0) {
   const b = [1e9, -1e9, 1e9, -1e9], v = [0, 1, 2].map(() => new THREE.Vector3());
   root.traverse(o => { if (!o.isMesh) return; if (o.isSkinnedMesh) { const c = o.getWorldPosition(v[0]); b[0] = Math.min(b[0], c.x - .3); b[1] = Math.max(b[1], c.x + .3); b[2] = Math.min(b[2], c.z - .3); b[3] = Math.max(b[3], c.z + .3); return; }
     const g = o.geometry, P = g.attributes.position, I = g.index, n = I ? I.count : P.count;
-    for (let i = 0; i < n; i += 3) { v.forEach((q, k) => q.fromBufferAttribute(P, I ? I.getX(i + k) : i + k).applyMatrix4(o.matrixWorld)); const lo = Math.min(v[0].y, v[1].y, v[2].y), hi = Math.max(v[0].y, v[1].y, v[2].y); if (hi < .3 || lo > 1.6) continue; for (const q of v) { b[0] = Math.min(b[0], q.x); b[1] = Math.max(b[1], q.x); b[2] = Math.min(b[2], q.z); b[3] = Math.max(b[3], q.z); } } });
-  return b[0] > b[1] ? null : b;
+    for (let i = 0; i < n; i += 3) { v.forEach((q, k) => q.fromBufferAttribute(P, I ? I.getX(i + k) : i + k).applyMatrix4(o.matrixWorld)); const lo = Math.min(v[0].y, v[1].y, v[2].y), hi = Math.max(v[0].y, v[1].y, v[2].y); if (hi < base + .3 || lo > base + 1.6) continue; for (const q of v) { b[0] = Math.min(b[0], q.x); b[1] = Math.max(b[1], q.x); b[2] = Math.min(b[2], q.z); b[3] = Math.max(b[3], q.z); } } });
+  return b[0] > b[1] ? null : [...b, base];
 }
 export function template(id) {
   if (!cache.has(id)) { const p = (async () => {
@@ -176,12 +180,13 @@ export function template(id) {
     root.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(root), wheels = []; root.traverse(o => { if (isWheel(o)) wheels.push(o.getWorldPosition(new THREE.Vector3())); });
     const src = def.drive ? def : library.get(def.parts?.find(p => p.k === 'model' && library.get(p.ref)?.drive)?.ref), zs = wheels.map(w => w.z);
     // Assets made of parts collide part by part, so people can walk in through a door. Low flat boxes are floors to stand on.
-    let walls = [], floors = [], rooms = []; const each = def.parts ? root.children : [root];
-    if (def.solid !== false) walls = each.filter((_, i) => def.parts?.[i].k !== 'goods').map(footprint).filter(Boolean);
-    if (def.parts) each.forEach((o, i) => { const p = def.parts[i], b = new THREE.Box3().setFromObject(o), r = [b.min.x, b.max.x, b.min.z, b.max.z, b.min.y, b.max.y]; if (p.k === 'box' && !p.r[0] && !p.r[2] && !(p.r[1] % 90) && b.max.y <= .3 && b.max.x - b.min.x > .3 && b.max.z - b.min.z > .3) floors.push(r); else if (SHAPES[p.k] && !p.glass && b.max.y > 2 && b.max.x - b.min.x + b.max.z - b.min.z > 2) rooms.push(r); });
+    let walls = [], floors = [], rooms = [], steps = []; const each = def.parts ? root.children : [root];
+    const name = i => def.parts?.[i].n || '', upper = def.parts?.some(p => UPPER.test(p.n));
+    if (def.solid !== false) { const hard = each.filter((_, i) => def.parts?.[i].k !== 'goods' && !STEP.test(name(i)) && !UPPER.test(name(i)) && !LEAF.test(name(i))); walls = (upper ? [0, UPSTAIRS] : [0]).flatMap(y => hard.map(o => footprint(o, y))).filter(Boolean); }
+    if (def.parts) each.forEach((o, i) => { const p = def.parts[i], b = new THREE.Box3().setFromObject(o), r = [b.min.x, b.max.x, b.min.z, b.max.z, b.min.y, b.max.y]; if (STEP.test(name(i))) steps.push(r); if (STEP.test(name(i)) || UPPER.test(name(i)) || p.k === 'box' && !p.r[0] && !p.r[2] && !(p.r[1] % 90) && b.max.y <= .3 && b.max.x - b.min.x > .3 && b.max.z - b.min.z > .3) floors.push(r); if (STEP.test(name(i)) || b.max.y <= .3) return; if (SHAPES[p.k] && !p.glass && b.max.y > 2 && b.max.x - b.min.x + b.max.z - b.min.z > 2) rooms.push(r); });
     if (def.parts) { joinShapes(root, def.parts); root.updateMatrixWorld(true); }
     const foot = walls.length ? [0, 1, 2, 3].map(i => Math[i % 2 ? 'max' : 'min'](...walls.map(w => w[i]))) : null;
-    return { root, box, foot, walls, floors, rooms, seats: seatsIn(root), lamps: lampsIn(id, def.parts, box), reach: Math.hypot(Math.max(-box.min.x, box.max.x), Math.max(-box.min.z, box.max.z)), drive: src && wheels.length > 1 ? { kind: src.drive, seat: src.seat, top: src.top, base: Math.max(.8, Math.max(...zs) - Math.min(...zs)), radius: Math.max(.15, wheels[0].y) } : null };
+    return { root, box, foot, walls, floors, rooms, steps, seats: seatsIn(root), lamps: lampsIn(id, def.parts, box), reach: Math.hypot(Math.max(-box.min.x, box.max.x), Math.max(-box.min.z, box.max.z)), drive: src && wheels.length > 1 ? { kind: src.drive, seat: src.seat, top: src.top, base: Math.max(.8, Math.max(...zs) - Math.min(...zs)), radius: Math.max(.15, wheels[0].y) } : null };
   })(); cache.set(id, p); p.catch(() => cache.delete(id)); }
   return cache.get(id);
 }

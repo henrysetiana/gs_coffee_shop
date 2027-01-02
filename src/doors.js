@@ -2,7 +2,7 @@
 // A shop is only shut once everyone has left: people inside can always get out.
 import * as THREE from 'three';
 import { buildPart, joinShapes } from './assets.js';
-import { at, isOpen, ROW, sd, SHOPS, way } from './plaza.js';
+import { at, isOpen, isUp, ROW, sd, SHOPS, way } from './plaza.js';
 
 // Per shop: the doorway [from, to] in metres from the middle of the shop, how the door opens, its colour, and whether it has a shutter.
 const DOORS = {
@@ -44,9 +44,10 @@ export async function createDoors({ scene, world, people, me, clock, audio }) {
     if (d.shutter) { const up = (1 - d.down) * (TOP - F); d.shutter.position.y = F + up; const n = Math.max(1, Math.min(d.n, Math.ceil((TOP - F - up) / d.h))); d.mesh.geometry.setDrawRange(0, n * 36); d.plate.visible = F + up + 1.55 < TOP; }
   }
   const works = (d, p) => p.item && within(d, ...sd(p.item.x, p.item.z));
-  const within = (d, s, e) => Math.abs(s - d.S.s) < d.S.half && e < -.12 && e > -11.5;
+  const within = (d, s, e) => Math.abs(s - d.S.s) < d.S.half && e < -.12 && e > -11.95;
   /** Does this person make the door open? Inside always; outside only if they come in, and the shop lets them. */
   function wants(d, p, [s, e], allowed) {
+    if (isUp(p.y)) return false;
     if (Math.abs(s - d.S.s - d.mid) > d.w / 2 + .55 || e > 1.5 || e < -1.7) return false; if (Math.abs(e + .1) < (e < -.1 ? .85 : .6)) return e < 0 || allowed; if (e > 0 && !allowed) return false;
     return Math.abs(p.v) > .15 && Math.cos(p.h - way(0, e > 0 ? -1 : 1)) > .35;
   }
@@ -60,14 +61,14 @@ export async function createDoors({ scene, world, people, me, clock, audio }) {
     /** Is this point behind a lowered shutter (for the camera)? */
     hides(x, y, z) { if (y > TOP) return false; const [s, e] = sd(x, z); return Math.abs(e) < .25 && list.some(d => d.shutter && d.down > .9 && Math.abs(s - d.S.s) < d.S.half); },
     /** What to tell someone standing at a locked door. */
-    get notice() { if (!me.shown || me.on) return ''; const [s, e] = sd(me.x, me.z), d = e > -.1 && e < 1.5 && list.find(d => !d.inside && Math.abs(s - d.S.s - d.mid) < d.w / 2 + .3); return d && !isOpen(d.k, clock.hour) ? `Closed – opens at ${time(d.S.hours[0]).replace('.', ':')}` : ''; },
+    get notice() { if (!me.shown || me.on || isUp(me.y)) return ''; const [s, e] = sd(me.x, me.z), d = e > -.1 && e < 1.5 && list.find(d => !d.inside && Math.abs(s - d.S.s - d.mid) < d.w / 2 + .3); return d && !isOpen(d.k, clock.hour) ? `Closed – opens at ${time(d.S.hours[0]).replace('.', ':')}` : ''; },
     update(dt) {
       const who = people.all.map(p => [p, sd(p.x, p.z)]), stay = world.items.filter(i => i.moods?.length && i.obj?.visible && !i.out && !i.walker).map(i => sd(i.x, i.z)), you = me.shown ? sd(me.x, me.z) : null;
       for (const d of list) {
         const open = isOpen(d.k, clock.hour); if (you) { if (within(d, you[0], you[1] + .4)) d.inside = true; else if (you[1] > .45 || Math.abs(you[0] - d.S.s) > d.S.half) d.inside = false; } else d.inside = false;
         // Staff have a key, so they let themselves in before opening time.
         const staff = ([s, e]) => Math.abs(s - d.S.s) < d.S.half && e > -.2 && e < 1.6, busy = d.inside || stay.some(q => within(d, ...q)) || who.some(([p, q]) => within(d, ...q) || works(d, p) && !p.goingHome && staff(q) || works(d, p) && p.goingHome && Math.abs(q[0] - d.S.s) < d.S.half && q[1] < .5 && q[1] > -.2);
-        const opens = d.leaves.length && (who.some(([p, q]) => wants(d, p, q, open || works(d, p) && !p.goingHome)) || you && !me.on && !me.work && wants(d, me, you, open || d.inside)), passing = who.some(([, q]) => Math.abs(q[0] - d.S.s) < d.S.half && Math.abs(q[1]) < .7);
+        const opens = d.leaves.length && (who.some(([p, q]) => wants(d, p, q, open || works(d, p) && !p.goingHome)) || you && !me.on && !me.work && wants(d, me, you, open || d.inside)), passing = who.some(([p, q]) => !isUp(p.y) && Math.abs(q[0] - d.S.s) < d.S.half && Math.abs(q[1]) < .7);
         const to = opens ? 1 : 0, low = open ? 0 : !busy ? 1 : passing || d.inside ? 0 : 1 - HALF / (TOP - F);
         if (snap) { d.open = to; d.down = low; } else {
           if (to !== d.to && audio.ready && D2(d) < 196) { const [x, z] = at(d.S.s + d.mid, 0); audio.play.door?.(x, z, d.D.kind, !!to); }

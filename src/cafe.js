@@ -29,7 +29,7 @@ export function createCafe({ me, people, clock, audio }) {
   const api = {
     get on() { return on; }, get order() { return now?.order || null; }, get made() { return made; }, get timing() { return timing; }, keep,
     /** Can the player start working from where they stand? */
-    get near() { if (on || !me.shown || me.on || me.seat || !isOpen('kopi', clock.hour)) return false; const [s, d] = sd(me.x, me.z); return [COUNTER, FRONT].some(([a, b]) => Math.hypot(a - s, b - d) < 1); },
+    get near() { if (on || !me.shown || me.on || me.seat || me.y > 1 || !isOpen('kopi', clock.hour)) return false; const [s, d] = sd(me.x, me.z); return [COUNTER, FRONT].some(([a, b]) => Math.hypot(a - s, b - d) < 1); },
     /** For the queue: a step that lasts until this customer is served or gives up. `p.fate` tells how it went. */
     serve(p) { const c = now = { p, order: order(), age: 0, face: '' }; p.fate = 'served'; people.feel(p, 'talking', 2.5); audio.play.click(); draw(); return dt => { p.want = 0; if (now !== c) return true; c.age += dt; if (c.age > LIMIT) { gone(p); return true; } const k = 1 - c.age / LIMIT, f = k > .55 ? 'smile' : k > .25 ? 'annoyed' : 'angry'; if (f !== c.face || c.age - c.said > 6) { c.face = f; c.said = c.age; if (c.age > 3) people.feel(p, k > .55 ? one(['smile', 'neutral', 'thinking']) : f, 6); } return false; }; },
     /** A customer further back has waited too long. */

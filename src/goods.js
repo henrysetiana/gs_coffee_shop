@@ -51,6 +51,6 @@ export function stock(p) {
   const [w0, h0, d0, stack, list] = KINDS[p.goods] || KINDS.biscuits, big = /^(rice|nappies|cartons|clothes|paper|binders|bowls|cakes|cupsPaper)$/.test(p.goods) ? 1 : 1.28, [w, h, d] = [w0 * big, h0 * big, d0 * big], [L, H, D] = p.s, n = Math.max(1, Math.floor(L / w + .01)), rows = Math.max(1, Math.min(p.rows || 2, Math.floor(D / d + .01))), up = Math.max(1, Math.min(stack, Math.floor(H / h + .05))), step = L / n, out = [];
   let seed = Math.abs(Math.round((p.p[0] * 31 + p.p[1] * 57 + p.p[2] * 91) * 100)) + 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648; let kind = Math.floor(rnd() * list.length), left = 0;
   for (let i = 0; i < n; i++) { if (left-- <= 0) { kind = (kind + 1 + Math.floor(rnd() * (list.length - 1))) % list.length; left = 1 + Math.floor(rnd() * 3); } // the same thing stands side by side a few times
-    const gone = rnd() < .05 ? 1 : 0; for (let r = gone; r < rows; r++) for (let j = 0; j < up - (r ? 0 : rnd() < .25 ? 1 : 0); j++) for (const g of list[kind]()) out.push(g.scale(big, big, big).rotateY((rnd() - .5) * .08).translate(-L / 2 + (i + .5) * step, j * h, D / 2 - d / 2 - r * d)); }
+    const gone = rnd() < .05 && n > 1 ? 1 : 0; for (let r = gone; r < rows; r++) for (let j = 0; j < up - (r ? 0 : rnd() < .25 && up > 1 ? 1 : 0); j++) for (const g of list[kind]()) out.push(g.scale(big, big, big).rotateY((rnd() - .5) * .08).translate(-L / 2 + (i + .5) * step, j * h, D / 2 - d / 2 - r * d)); }
   const g = mergeGeometries(out); g.scale(1 / L, 1 / H, 1 / D); return g;
 }

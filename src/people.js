@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { clipsOf, instance, library, setPose } from './assets.js';
 import { CAST } from './chibi.js';
 import { createNav, EXITS } from './nav.js';
-import { at, isOpen, onRoad, sd, SHOPS, way, ZEBRA } from './plaza.js';
+import { at, isOpen, isUp, onRoad, sd, SHOPS, STAIRS, way, ZEBRA } from './plaza.js';
 import { newBag, newCup, newUmbrella } from './props.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a), one = l => l[Math.floor(Math.random() * l.length)], turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k);
@@ -30,7 +30,7 @@ const SHIFT = { sma: [6.1, 17.2], smp: [6, 15.6], office: [7.2, 20.5], barista: 
 
 const BODY = .17; // how wide people are when they squeeze past something, as a radius
 export async function createPeople({ scene, world, cars, clock, weather, me, camera, crowd }) {
-  const nav = createNav(world), root = new THREE.Group(); scene.add(root);
+  const nav = createNav(world), upper = createNav(world, true), map = p => isUp(p.y) ? upper : nav, root = new THREE.Group(); scene.add(root);
   const ride = await fetch('/assets/clips/ride.json').then(r => r.json()), HOLD = ['RightArm', 'RightForeArm', 'RightHand'].map(b => [b, new THREE.Quaternion().fromArray(ride.tracks[b].slice(-4))]);
   const pool = [], all = crowd, tmp = new THREE.Vector3(), lines = Object.fromEntries(Object.keys(SHOPS).map(k => [k, []])), taken = new Set(); let timer = 0, tick = 0, frozen = false, seats = [], seatAge = 1e9, outAge = 0;
   WEAR.forEach((w, i) => library.set('walker-' + i, { id: 'walker-' + i, title: 'Passer-by', cat: 'Hidden', size: [.8, 1.4, .4], rig: true }));
@@ -52,10 +52,10 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   const face = (p, h) => () => { p.want = 0; p.h = turn(p.h, h, .12); return Math.abs(Math.atan2(Math.sin(h - p.h), Math.cos(h - p.h))) < .12; };
   const follow = (p, pts, run) => { let i = 0, old = 1e9, slow = 0; return dt => {
     if (i >= pts.length) { p.want = 0; return true; } const [x, z] = pts[i], d = Math.hypot(x - p.x, z - p.z), last = i === pts.length - 1;
-    if (d < .14 || !last && d < .45 && nav.clear(p.x, p.z, ...pts[i + 1])) { // only turn off early if that does not cut a corner
+    if (d < .14 || !last && d < .45 && map(p).clear(p.x, p.z, ...pts[i + 1])) { // only turn off early if that does not cut a corner
        i++; old = 1e9; slow = 0; return i >= pts.length; }
     p.to = [x, z]; p.want = (run || p.hurry ? 3.1 : p.pace) * (last && d < .6 ? .6 : 1); if (d > old - .1 * dt && !(p.kerb && p.halt)) slow += dt; else slow = Math.max(0, slow - dt * 2); old = d; if (slow > 1.5) { slow = 0; if (last && d < 1) return true; p.lost = (p.lost || 0) + 1; if (p.lost % 3 === 2) p.ghost = 1.5; if (p.lost > 7) { p.lost = 0; p.through = 1.5; } } return false; }; };
-  const walk = (p, s, d, run) => { let f; return dt => { if (!f) { const a = nav.path(sd(p.x, p.z), [s, d], p.taste); if (!a) return true; f = follow(p, a.map(q => at(...q)), run); } const was = p.lost, done = f(dt); if (p.lost > was) f = null; return done; }; }; // pushed off the path: look for a new one
+  const walk = (p, s, d, run) => { let f; return dt => { if (!f) { const a = map(p).path(sd(p.x, p.z), [s, d], p.taste); if (!a) return true; f = follow(p, a.map(q => at(...q)), run); } const was = p.lost, done = f(dt); if (p.lost > was) f = null; return done; }; }; // pushed off the path: look for a new one
   const road = (p, key, inward) => follow(p, (inward ? [...EXITS[key]].reverse() : EXITS[key]).slice(inward ? 1 : 0).map(q => at(q[0], q[1] + rnd(-.5, .5))));
   function sit(p, c, t) { let age = 0, up = false; const X = p.x, Z = p.z, Y = p.y, pose = c.it ? world.pose(c) : p.item?.seated?.pose || 'Sit'; return dt => { p.want = 0; age += dt; const k = Math.min(1, age / .5);
     if (!up) { p.x = X + (c.x - X) * k; p.z = Z + (c.z - Z) * k; p.y = Y + (c.y - Y) * k; p.h = turn(p.h, c.h, dt * 9); p.fixed = true; if (k === 1) p.h = c.h; play(p, pose); p.body.position.y = world.lift(c.top, p.size) * k; if (age > t || p.closeUp) { up = true; age = 0; } return false; }
@@ -66,9 +66,15 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   /** A free chair of a shop (or a bench on the pavement). */
   function chair(k) {
     const S = SHOPS[k], l = world.seats().filter(c => { if (c.by || taken.has(key(c)) || me.seat && Math.hypot(me.seat.x - c.x, me.seat.z - c.z) < .2) return false; const [s, d] = sd(c.x, c.z); return k === 'bench' ? d > 15.4 && d < 17 : Math.abs(s - S.s) < S.half && d < 2 && d > -11; });
-    const c = one(l); return c && nav.near(...sd(c.x, c.z), 1.1) ? c : null;
+    const c = one(l); return c && map(c).near(...sd(c.x, c.z), 1.1) ? c : null;
   }
-  function* rest(p, c, t) { const k = key(c); taken.add(k); p.undo.push(() => taken.delete(k)); const [s, d] = nav.near(...sd(c.x, c.z), 1.1) || sd(c.x, c.z); yield walk(p, s, d); yield sit(p, c, t); taken.delete(k); }
+  function* rest(p, c, t) { const k = key(c); taken.add(k); p.undo.push(() => taken.delete(k)); const up = isUp(c.y), S = up && shopAt(sd(c.x, c.z)[0]); if (up) { yield walk(p, S.s + STAIRS[0][0], STAIRS[0][1]); yield stairs(p, S); } const [s, d] = map(c).near(...sd(c.x, c.z), 1.1) || sd(c.x, c.z); yield walk(p, s, d); yield sit(p, c, t); taken.delete(k); yield* down(p); }
+  const shopAt = s => Object.values(SHOPS).find(S => Math.abs(s - S.s) <= S.half), stairs = (p, S, from = 0, back) => follow(p, (back ? [...STAIRS].reverse() : STAIRS).slice(from).map(([s, d]) => at(S.s + s, d)));
+  /** Come down to the street floor, from wherever upstairs or on the stairs someone is. */
+  function* down(p) { const [s, d] = sd(p.x, p.z), S = p.y > .45 && shopAt(s); if (!S) return; if (isUp(p.y) && upper.free(p.x, p.z)) { yield walk(p, S.s + STAIRS[3][0], STAIRS[3][1]); yield stairs(p, S, 0, true); } else yield stairs(p, S, d < -10.98 ? 1 : 3, true); }
+  /** The restroom behind a shop: one at a time. */
+  const WC = { kopi: [-.2, -9.2, -1.5, -9.15], bakmi: [-.2, -9.2, -1.5, -9.15] };
+  function* restroom(p, k) { const key = 'wc-' + k, S = SHOPS[k], [a, b, c, e] = WC[k]; if (taken.has(key)) return; taken.add(key); p.undo.push(() => taken.delete(key)); yield walk(p, S.s + a, b); yield walk(p, S.s + c, e); yield face(p, way(-1, 0)); yield wait(p, rnd(7, 14), 'neutral'); yield walk(p, S.s + a, b); taken.delete(key); }
   /** Where the queue of each shop stands (first = at the counter), which way it faces, and seconds to serve. */
   const QUEUE = {
     kopi: { spots: [[9.75, -4.85], [9.95, -4.05], [10.1, -3.25], [10.15, -2.45], [10.1, -1.65]], face: way(-.5, -1), serve: [5, 9] },
@@ -77,7 +83,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     indoKopi: { spots: [[14.9, -2.5], [15.5, -2.1]], face: way(-1, 0), serve: [5, 8] }, alfaKopi: { spots: [[-.9, -8.15], [-.6, -7.4]], face: way(0, -1), serve: [5, 8] },
   }; for (const k in QUEUE) lines[k] ||= [];
   function* queue(p, k) {
-    const q = QUEUE[k], l = lines[k], off = () => { const i = l.indexOf(p); if (i >= 0) l.splice(i, 1); }; p.coming = k; p.undo.push(() => p.coming = null); yield walk(p, ...q.spots[Math.min(l.length, q.spots.length - 1)]); p.coming = null; l.push(p); p.undo.push(off); // a place in the line only counts once you are there
+    const q = QUEUE[k], l = lines[k], off = () => { const i = l.indexOf(p); if (i >= 0) l.splice(i, 1); }; for (let n = 0; n < 40 && waiting(k) >= q.spots.length; n++) yield wait(p, 1); const place = Math.min(waiting(k), q.spots.length - 1); p.coming = k; p.undo.push(() => p.coming = null); yield walk(p, ...q.spots[place]); p.coming = null; l.push(p); p.undo.push(off); // behind everyone who is there or on the way; the place only counts once you are there
     let old = -1, cross = 0, age = 0; p.fate = 'served';
     for (;;) { const i = l.indexOf(p); if (i < 0) break; if (i !== old) { old = i; yield walk(p, ...q.spots[Math.min(i, q.spots.length - 1)]); yield face(p, q.face); } if (k === 'kopi' && people.cafe?.on) { if (l.indexOf(p) === 0) { p.undo.push(() => people.cafe.drop(p)); yield people.cafe.serve(p); break; } if (people.cafe.tooLong(age)) { people.cafe.gone(p); break; } } if (l.indexOf(p) === 0) { feel(p, one(['talking', 'smile', 'talking']), 3); yield wait(p, rnd(...q.serve)); break; } yield wait(p, .5); age += .5; if ((cross += .5) > 22) { cross = 0; feel(p, one(['annoyed', 'sleepy', 'worried']), 4); } }
     off();
@@ -87,10 +93,10 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   const SHELF = { indo: [[15.85, -5.2], [17.65, -5.6], [19.45, -6.4], [15.85, -6.8], [17.2, -7.9]], alfa: [[-1.05, -3.6], [-1.05, -5.6], [1.3, -5.4], [1, -8.2]] };
   function* browse(p, k) { for (let n = 1 + Math.floor(Math.random() * 3); n > 0; n--) { const [s, d] = one(SHELF[k]); yield walk(p, s + rnd(-.3, .3), d + rnd(-.3, .3)); yield face(p, way(one([-1, 1]), 0)); yield wait(p, rnd(3, 7), one(['thinking', 'focused', 'neutral'])); } }
   const VISITS = {
-    *kopi(p) { yield* queue(p, 'kopi'); if (p.fate === 'left') return; give(p, 'LeftHand', newCup()); feel(p, 'happy', 4); const c = Math.random() < .75 && chair('kopi'); if (c) yield* rest(p, c, rnd(35, 100)); },
+    *kopi(p) { yield* queue(p, 'kopi'); if (p.fate === 'left') return; give(p, 'LeftHand', newCup()); feel(p, 'happy', 4); const c = Math.random() < .75 && chair('kopi'); if (c) yield* rest(p, c, rnd(35, 100)); if (Math.random() < .22) yield* restroom(p, 'kopi'); },
     *indo(p) { const cafe = Math.random() < .35; if (cafe) { yield* queue(p, 'indoKopi'); give(p, 'LeftHand', newCup()); const c = Math.random() < .7 && chair('indo'); if (c) yield* rest(p, c, rnd(25, 70)); } else { yield* browse(p, 'indo'); yield* queue(p, 'indo'); give(p, 'LeftHand', newBag('#f3f0ea')); } },
     *alfa(p) { const cafe = Math.random() < .35; if (cafe) { yield* queue(p, 'alfaKopi'); give(p, 'LeftHand', newCup()); } else { yield* browse(p, 'alfa'); yield* queue(p, 'alfa'); give(p, 'LeftHand', newBag('#f4d9d2')); } },
-    *bakmi(p) { const c = chair('bakmi'); yield* queue(p, 'bakmi'); if (c) { yield* rest(p, c, rnd(40, 80)); feel(p, 'happy', 4); } else give(p, 'LeftHand', newBag('#f3f0ea')); },
+    *bakmi(p) { const c = chair('bakmi'); yield* queue(p, 'bakmi'); if (c) { yield* rest(p, c, rnd(40, 80)); feel(p, 'happy', 4); if (Math.random() < .2) yield* restroom(p, 'bakmi'); } else give(p, 'LeftHand', newBag('#f3f0ea')); },
     *laundry(p) { give(p, 'LeftHand', newBag('#8fc0d0')); yield* queue(p, 'laundry'); give(p, 'LeftHand'); }, *fotokopi(p) { yield* queue(p, 'fotokopi'); }, *klinik(p) { feel(p, 'worried', 6); yield* queue(p, 'klinik'); yield wait(p, rnd(5, 15), 'worried'); },
     *cart(p) { yield walk(p, 31 + rnd(-.9, .9), 12.9); yield face(p, way(0, 1)); yield wait(p, rnd(8, 20), one(['talking', 'happy', 'neutral'])); },
     *bench(p) { const c = chair('bench'); if (c) yield* rest(p, c, rnd(25, 70)); },
@@ -98,7 +104,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   };
   function pick(w, h) {
     const rain = weather.mix.rain > .4, odds = { pass: rain ? 1.5 : 4, kopi: isOpen('kopi', h) ? people.cafe?.on ? 8 : 3.2 : 0, indo: 2.2, alfa: 1.8, bakmi: isOpen('bakmi', h) ? w === 'office' ? 3 : 1 : 0, laundry: isOpen('laundry', h) ? .5 : 0, fotokopi: isOpen('fotokopi', h) ? /sm|off/.test(w) ? 1 : .2 : 0, klinik: isOpen('klinik', h) ? .3 : 0, cart: h > 9 && h < 20 && !rain ? .9 : 0, bench: rain ? 0 : .6 };
-    for (const k of ['kopi', 'indo', 'alfa', 'bakmi']) if (waiting(k) > 3) odds[k] = 0; if (w === 'sport') { odds.pass = 9; }
+    for (const k in QUEUE) if (k in odds && waiting(k) >= Math.min(4, QUEUE[k].spots.length)) odds[k] = 0; if (w === 'sport') { odds.pass = 9; }
     let r = Math.random() * Object.values(odds).reduce((a, b) => a + b); for (const k in odds) if ((r -= odds[k]) <= 0) return k; return 'pass';
   }
   /** From one side of the plaza, past a shop or not, and away again. */
@@ -130,13 +136,13 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
       vx = dx + px; vz = dz + pz; const V = Math.hypot(vx, vz) || 1; vx /= V; vz /= V;
       // At the kerb: wait until the cars have stopped.
       const d0 = sd(p.x, p.z)[1], d1 = sd(p.x + dx * .55, p.z + dz * .55)[1]; if (!onRoad(d0) && onRoad(d1)) { p.kerb = true; if (p.halt = !safe(p)) { speed = 0; vx = dx; vz = dz; } } else if (!onRoad(d0) || onRoad(d1)) p.kerb = false;
-      p.v += (speed - p.v) * Math.min(1, dt * 6); if ((px || pz) && nav.free(p.x, p.z) && !nav.free(p.x + vx * .2, p.z + vz * .2)) { vx = dx; vz = dz; } // making way never leads off the pavement or into a wall
-      for (let left = p.v * dt; left > 1e-4; left -= .1) { const l = Math.min(.1, left), x = p.x + vx * l, z = p.z + vz * l, q = p.through ? [x, z] : world.push(x, z, BODY, null, true); if (!q) break; [p.x, p.z] = q; }
+      p.v += (speed - p.v) * Math.min(1, dt * 6); if ((px || pz) && map(p).free(p.x, p.z) && !map(p).free(p.x + vx * .2, p.z + vz * .2)) { vx = dx; vz = dz; } // making way never leads off the pavement or into a wall
+      for (let left = p.v * dt; left > 1e-4; left -= .1) { const l = Math.min(.1, left), x = p.x + vx * l, z = p.z + vz * l, q = p.through ? [x, z] : world.push(x, z, BODY, null, true, p.y); if (!q) break; [p.x, p.z] = q; }
       if (p.v > .15 || speed === 0) p.h = turn(p.h, Math.atan2(vx, vz), dt * 7);
     } else p.v += (0 - p.v) * Math.min(1, dt * 9);
     if (!p.fixed) { if (p.v > 2.2) play(p, 'Run', p.v / 4.2); else if (p.v > .18) play(p, 'Walk', p.v / 1.1); else play(p, 'Idle'); if ((tick + p.taste * 7 | 0) % 3 === 0) p.floor = world.floorAt(p.x, p.z, p.y); const f = p.floor || 0; p.y += Math.max(-2 * dt, Math.min(1.6 * dt, f - p.y)); }
   }
-  function near(p) { const l = []; for (const q of all) if (q !== p && !q.ghost) l.push(q); for (const it of world.items) if (it.moods?.length && !it.out && !it.walker && it.obj && Math.abs(it.obj.position.x - p.x) < 1.6) l.push({ x: it.obj.position.x, z: it.obj.position.z }); if (me.shown && !me.on) l.push(me); return l; }
+  function near(p) { const l = []; for (const q of all) if (q !== p && !q.ghost && Math.abs(q.y - p.y) < 1.2) l.push(q); for (const it of world.items) if (it.moods?.length && !it.out && !it.walker && it.obj && Math.abs(it.obj.position.x - p.x) < 1.6 && p.y < 1.5) l.push({ x: it.obj.position.x, z: it.obj.position.z }); if (me.shown && !me.on && Math.abs(me.y - p.y) < 1.2) l.push(me); return l; }
 
   // ---------- umbrellas ----------
   const wet = p => weather.mix.rain > .3 && p.roof === 0;
@@ -162,19 +168,19 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
       start(p, away ? leave(p) : comeBack(p)); if (!away) { p.obj.position.set(p.x, 0, p.z); p.body.position.y = 0; } return; } // one at a time
   }
   /** Closing time: guests get up and go, and whoever was on the way in walks on. */
-  function closing() { for (const p of [...all]) { const S = !p.item && SHOPS[p.visit]; if (!S || p.closeUp || isOpen(p.visit, clock.hour)) continue; const [s, d] = sd(p.x, p.z); if (Math.abs(s - S.s) > S.half + 3 && p.hold.LeftHand && p.visit !== 'laundry') continue; if (p.fixed) { p.closeUp = true; continue; } p.visit = 'pass'; start(p, (function* () { const to = one(ways); yield walk(p, ...EXITS[to][0]); yield road(p, to); })()); } }
+  function closing() { for (const p of [...all]) { const S = !p.item && SHOPS[p.visit]; if (!S || p.closeUp || isOpen(p.visit, clock.hour)) continue; const [s, d] = sd(p.x, p.z); if (Math.abs(s - S.s) > S.half + 3 && p.hold.LeftHand && p.visit !== 'laundry') continue; if (p.fixed) { p.closeUp = true; continue; } p.visit = 'pass'; start(p, (function* () { const to = one(ways); yield* down(p); yield walk(p, ...EXITS[to][0]); yield road(p, to); })()); } }
   const standing = new Map(); // scene people who only need an umbrella
   function bystanders(dt) { const raining = weather.mix.rain > .05; if (!raining && !standing.size) return; for (const it of world.items) { if (!it.obj || it.moods?.length !== 1 || it.out || it.walker) { const q = standing.get(it); if (q) { give(q, 'RightHand'); standing.delete(it); } continue; }
     let q = standing.get(it); if (!q) { if (Math.hypot(it.x - camera.position.x, it.z - camera.position.z) > 90) continue; q = make({ obj: it.obj, moods: it.moods, mixers: it.mixers }, it); q.roof = world.roof(it.x, it.z); standing.set(it, q); } if (q.obj !== it.obj) { standing.delete(it); continue; } umbrella(q, dt); if (q.open) { q.obj.updateWorldMatrix(true, true); carry(q); } } if (!raining && ![...standing.values()].some(q => q.open)) standing.clear(); }
 
   world.onMoved = () => nav.build(); // a vehicle was parked somewhere else
-  nav.build(); load().then(() => { for (let n = Math.round(busy(clock.hour)); n > 0; n--) spawn(true); }); shifts(true);
+  nav.build(); upper.build(); load().then(() => { for (let n = Math.round(busy(clock.hour)); n > 0; n--) spawn(true); }); shifts(true);
   const people = {
-    nav, all, pool, lines, waiting, root, feel, give, spawn, start, stop, VISITS,
+    nav, upper, all, pool, lines, waiting, root, feel, give, spawn, start, stop, VISITS,
     /** Everyone waiting to cross or on the road: cars stop for them. */
     get crossing() { const l = all.filter(p => p.kerb || onRoad(sd(p.x, p.z)[1])); if (me.shown && !me.on) { const [s, d] = sd(me.x, me.z); if (Math.abs(s - ZEBRA.s) < 1.9 && ZEBRA.roads.some(([a, b]) => d > a - .9 && d < b + .9)) l.push(me); } return l; },
     /** Building: everyone of the scene back in their place, and look at the ground again afterwards. */
-    hold(on) { frozen = on; if (on) { for (const it of world.items) { if (it.walker) { it.walker.goingHome = false; stop(it.walker); } if (it.out) { it.out = false; it.obj.visible = true; } } } else { nav.build(); shifts(true); } },
+    hold(on) { frozen = on; if (on) { for (const it of world.items) { if (it.walker) { it.walker.goingHome = false; stop(it.walker); } if (it.out) { it.out = false; it.obj.visible = true; } } } else { nav.build(); upper.build(); shifts(true); } },
     /** The clock jumped: put everyone where they would be by now. */
     jump() { [...all].forEach(p => { if (p.item) p.goingHome = home(clock.hour)(p.item); stop(p); }); shifts(true); for (let n = Math.round(busy(clock.hour)); n > 0; n--) spawn(true); },
     /** Ask the nearest passer-by with nothing else to do to visit a shop now. */
@@ -188,7 +194,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
         move(p, dt); if ((tick + (p.taste * 30 | 0)) % 20 === 0) { p.roof = world.roof(p.x, p.z); if (wet(p) && !p.umb && !p.item && !p.dry && !onRoad(sd(p.x, p.z)[1]) && p.visit !== 'kopi') { p.dry = true; start(p, shelter(p)); } else if (!wet(p) && weather.mix.rain < .1) p.dry = false; }
         const o = p.obj, D = Math.hypot(p.x - camera.position.x, p.z - camera.position.z); o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.h, 0);
         p.skip = (p.skip || 0) + dt; if (D > 45 && tick % (D > 80 ? 5 : 2)) continue; // far away, a few poses per second are enough
-        if (!p.item) { p.mixer.update(p.skip); let look = null; if (me.shown) { const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz); if (d < 4) { const a = Math.atan2(dx, dz) - p.h; look = Math.atan2(Math.sin(a), Math.cos(a)); } p.mood?.meet(d, Math.abs(me.v), !!me.on); } p.mood?.update(p.skip, look); } p.skip = 0;
+        if (!p.item) { p.mixer.update(p.skip); let look = null; if (me.shown && Math.abs(me.y - p.y) < 2) { const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz); if (d < 4) { const a = Math.atan2(dx, dz) - p.h; look = Math.atan2(Math.sin(a), Math.cos(a)); } p.mood?.meet(d, Math.abs(me.v), !!me.on); } p.mood?.update(p.skip, look); } p.skip = 0;
         umbrella(p, dt); if (p.hold.LeftHand || p.hold.RightHand) { o.updateWorldMatrix(true, true); carry(p); }
       }
     },

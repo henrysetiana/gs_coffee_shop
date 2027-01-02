@@ -2,7 +2,7 @@
 // Models face +z, so heading h points along (sin h, cos h) and a left turn increases h.
 import * as THREE from 'three';
 import { instance, library, movesIn } from './assets.js';
-import { ROW } from './plaza.js';
+import { isUp, ROW } from './plaza.js';
 
 const BODY = .24; // radius of someone on foot
 const DEFAULT = 'student-in-a-hoodie-7c8223', turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k);
@@ -32,15 +32,15 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
   };
 
   // ---------- collision ----------
-  const wall = (x, z, r, skip) => world.doors?.solid(x, z, r) || solid(x, z) || world.solid(x, z, 0, skip) || (r && (solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r) || world.solid(x, z, r, skip)));
+  const wall = (x, z, r, skip) => !isUp(me.y) && world.doors?.solid(x, z, r) || solid(x, z) || world.solid(x, z, 0, skip, false, me.y) || (r && (solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r) || world.solid(x, z, r, skip, false, me.y)));
   const carHit = (x, z, r) => cars.find(c => Math.hypot(c.x - x, c.z - z) < r + (c.bike ? .6 : 1.5)) || crowd.find(p => Math.hypot(p.x - x, p.z - z) < .4);
-  const free = (x, z) => !wall(x, z, BODY), shut = (x, z) => world.doors?.solid(x, z, BODY) || [[0, 0], [BODY, 0], [-BODY, 0], [0, BODY], [0, -BODY]].some(([a, b]) => solid(x + a, z + b));
+  const free = (x, z) => !wall(x, z, BODY), shut = (x, z) => !isUp(me.y) && world.doors?.solid(x, z, BODY) || [[0, 0], [BODY, 0], [-BODY, 0], [0, BODY], [0, -BODY]].some(([a, b]) => solid(x + a, z + b));
   /** One small step on foot: slide round people, cars, furniture and walls instead of stopping dead. */
   function glide(dx, dz) {
     const stuck = shut(me.x, me.z), A = Math.cos(ROW), B = -Math.sin(ROW), a = dx * A + dz * B, tries = [[dx, dz], [a * A, a * B], [dx - a * A, dz - a * B], [dx, 0], [0, dz]];
     for (const [X, Z] of tries) { let x = me.x + X, z = me.z + Z;
       for (const c of [...cars, ...crowd]) { if (c.x === undefined || Math.abs((c.y || 0) - me.y) > 1.5) continue; const R = crowd.includes(c) ? .36 : .28 + (c.bike ? .6 : 1.5), D = Math.hypot(x - c.x, z - c.z), old = Math.hypot(me.x - c.x, me.z - c.z); if (D < R && D < old) { const k = Math.min(R, old) / (D || 1); x = c.x + (x - c.x) * k; z = c.z + (z - c.z) * k; } }
-      const q = world.push(x, z, BODY); if (q && (stuck || !shut(...q))) { [me.x, me.z] = q; return; } }
+      const q = world.push(x, z, BODY, null, false, me.y); if (q && (stuck || !shut(...q))) { [me.x, me.z] = q; return; } }
   }
   /** Points around the outline of a vehicle. */
   function boxHits(it, x, z, h) {
@@ -55,7 +55,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
 
   // ---------- getting on and off ----------
   function closest() {
-    let best = null, d = 1e9;
+    let best = null, d = 1e9; if (isUp(me.y)) return null;
     for (const it of world.items) if (it.drive && it.obj) { const p = it.obj.position, D = Math.hypot(p.x - me.x, p.z - me.z) - (it.box.max.z - it.box.min.z) * it.obj.scale.x / 2; if (D < 1.9 && D < d) { d = D; best = it; } }
     return best;
   }
@@ -88,7 +88,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     const run = down('ShiftLeft', 'ShiftRight'), go = f || s, want = go ? run ? 5.4 : 1.9 : 0; me.v += (want - me.v) * Math.min(1, dt * 9);
     if (go) me.h = turnTo(me.h, Math.atan2(-Math.sin(me.yaw) * f + Math.cos(me.yaw) * s, -Math.cos(me.yaw) * f - Math.sin(me.yaw) * s), dt * 11);
     for (let left = me.v * dt; left > 1e-4; left -= .1) { const l = Math.min(.1, left); glide(Math.sin(me.h) * l, Math.cos(me.h) * l); } [me.x, me.z] = keep(me.x, me.z);
-    me.floor = world.floorAt(me.x, me.z, me.y); me.vy -= 13 * dt; const y = me.y + me.vy * dt; if (y <= me.floor) { me.vy = 0; me.y = me.y < me.floor ? Math.min(me.floor, me.y + 1.6 * dt) : me.floor; } else me.y = y; // steps are climbed smoothly
+    me.floor = world.floorAt(me.x, me.z, me.y); me.vy -= 13 * dt; const y = me.y + me.vy * dt; if (y <= me.floor) { me.vy = 0; me.y = me.y < me.floor ? Math.min(me.floor, me.y + Math.max(1.6, me.v) * dt) : me.floor; } else me.y = y; // steps are climbed smoothly
     if (me.v > 3.6) play('Run', me.v / 4.4); else if (me.v > .25) play('Walk', me.v / 1.1); else play('Idle');
     root.position.set(me.x, me.y, me.z); root.rotation.set(0, me.h, 0); me.near = closest(); me.chair = closestSeat();
   }
