@@ -108,7 +108,7 @@ function model(id) {
     if (DRAWN[id]) return DRAWN[id]();
     const def = library.get(id), gltf = await loader.loadAsync(`/assets/polyfork/${id}.glb`), root = new THREE.Group(); root.add(gltf.scene); gltf.scene.scale.multiply(new THREE.Vector3(...fit(id))); root.updateMatrixWorld(true);
     let out = root;
-    if (def.rig || def.drive) root.traverse(o => { if (o.isMesh) { const [see, both] = kind(o.material); o.material = MAT[see][both]; o.castShadow = !see; o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; } });
+    if (def.rig || def.drive) root.traverse(o => { if (o.isMesh) { const [see, both] = kind(o.material); o.material = MAT[see][both]; o.castShadow = !see; o.receiveShadow = true; if (o.isSkinnedMesh && !o.boundingSphere) o.frustumCulled = false; } });
     else { // still objects become a few meshes
       out = new THREE.Group(); const set = [[], [], [], []]; root.traverse(o => { if (o.isMesh) { const [see, both] = kind(o.material); set[see * 2 + both].push(bake(o, o.matrixWorld)); } });
       set.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(mergeGeometries(l), MAT[i >> 1][i & 1]); m.castShadow = i < 2; m.receiveShadow = true; out.add(m); });

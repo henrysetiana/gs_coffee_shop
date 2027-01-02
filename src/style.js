@@ -10,9 +10,16 @@ export const TIME = { value: 0 };
 export const MASK = { value: 0 };
 /** The light of the moment, set by sky.js. `lights`: lamps, shops, signs, and the share of windows that are lit. */
 export const LIT = { level: { value: 1 }, ambient: { value: new THREE.Color(1, 1, 1) }, lights: { value: new THREE.Vector4() }, wet: { value: 0 }, rain: { value: 0 }, mirror: { value: new THREE.Color(1, 1, 1) } };
+// Smooth noise is read from a picture of random numbers: the graphics card blends the four corners itself, far cheaper than working them out for every pixel.
+const NS = 512, fr = v => v - Math.floor(v), cell = (x, y) => { let a = fr(x * .1031), b = fr(y * .1031), c = a; const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d; return fr((a + b) * c); };
+const grains = new THREE.DataTexture(Uint16Array.from({ length: NS * NS }, (_, i) => THREE.DataUtils.toHalfFloat(cell(i % NS, Math.floor(i / NS)))), NS, NS, THREE.RedFormat, THREE.HalfFloatType);
+grains.minFilter = grains.magFilter = THREE.LinearFilter; grains.wrapS = grains.wrapT = THREE.RepeatWrapping; grains.needsUpdate = true;
+/** Every shader that includes NOISE needs this as its uniform `uGrains`. */
+export const GRAINS = { value: grains };
 export const NOISE = /* glsl */`
+uniform sampler2D uGrains;
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
+float vn(vec2 p){ vec2 i=floor(p),f=p-i; f=f*f*(3.-2.*f); return textureLod(uGrains,(i+f+.5)/512.,0.).r; }
 float fbm(vec2 p){ return vn(p)*.55+vn(p*2.13+7.)*.29+vn(p*4.7+19.)*.16; }`;
 
 const FACADE = /* glsl */`
@@ -87,7 +94,7 @@ vec3 facade(vec3 base,vec2 uv,vec4 w,vec3 wp){
 export function sketchMaterial({ facade = false, wash = .16, washScale = .12, hatch = .2, figure = false, leaf = false, sign = false, soft = false, sway = 0, glow = null, ...params } = {}) {
   const m = new THREE.MeshToonMaterial({ gradientMap: steps, ...params });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uTime: TIME, uMask: MASK, uLevel: LIT.level, uAmb: LIT.ambient, uLit: LIT.lights, uWet: LIT.wet, uRain: LIT.rain, uMirror: LIT.mirror });
+    Object.assign(s.uniforms, { uGrains: GRAINS, uTime: TIME, uMask: MASK, uLevel: LIT.level, uAmb: LIT.ambient, uLit: LIT.lights, uWet: LIT.wet, uRain: LIT.rain, uMirror: LIT.mirror });
     s.vertexShader = (facade ? 'attribute vec4 aWall; attribute vec2 aUv; varying vec4 vWall; varying vec2 vF;' : '') + 'varying vec3 vWP; uniform float uTime;\n' + s.vertexShader
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${sway ? `{ vec3 o=position;
@@ -138,25 +145,25 @@ export function sketchMaterial({ facade = false, wash = .16, washScale = .12, ha
 export function inkPass() {
   return new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 1 }, iPV: { value: new THREE.Matrix4() }, cam: { value: new THREE.Vector3() }, haze: { value: 4500 }, px: { value: 1 }, uTime: TIME, boil: { value: 1 }, frame: { value: 0 },
+    uniforms: { uGrains: GRAINS, tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 1 }, iPV: { value: new THREE.Matrix4() }, cam: { value: new THREE.Vector3() }, haze: { value: 4500 }, px: { value: 1 }, uTime: TIME, boil: { value: 1 }, frame: { value: 0 },
       ...Object.fromEntries(Object.entries({ uZen: '#7cbce7', uHor: '#e7f3f3', uGlow: '#ffeedb', uCloud: '#fffcf3', uShade: '#ced7ec', uHaze: '#e7f2e7' }).map(([k, v]) => [k, { value: new THREE.Color(v) }])), uSun: { value: new THREE.Vector3(-.5, .7, .4) }, uMoon: { value: new THREE.Vector3(0, -1, 0) }, uLevel: { value: 1 }, uNight: { value: 0 }, uWet: LIT.wet, uEdge: { value: .56 }, uRain: { value: 0 }, uHeat: { value: 0 }, uWin: { value: 0 },
       lampN: { value: 0 }, lampP: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampC: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampD: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampE: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, lampM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, tL: { value: null }, shade: { value: 1 }, uPen: { value: 1 }, uDabs: { value: 1 }, uPaper: { value: 1 }, uClouds: { value: 0 } },
     vertexShader: 'varying vec2 v0; void main(){ v0=uv; gl_Position=vec4(position.xy,0.,1.); }',
     fragmentShader: NOISE + /* glsl */`
     varying vec2 v0; uniform sampler2D tC,tD; uniform vec2 res; uniform float near,far,haze,px,uTime,boil,frame; uniform mat4 iPV; uniform vec3 cam,uZen,uHor,uGlow,uCloud,uShade,uHaze,uSun,uMoon; uniform float uWet,uLevel,uNight,uEdge,uRain,uHeat,uWin; uniform int lampN; uniform vec4 lampP[28],lampC[28],lampD[28],lampE[28]; uniform mat4 lampM[6]; uniform highp sampler2D tL; uniform float shade,uPen,uDabs,uPaper,uClouds;
-    float iz(vec2 p){ float d=texture2D(tD,p).x; return (far-d*(far-near))/(far*near); } // 1/z: affine on planes, so its 2nd difference is zero except at creases
+    float iz(vec2 p){ float d=textureLod(tD,p,0.).x; return (far-d*(far-near))/(far*near); } // 1/z: affine on planes, so its 2nd difference is zero except at creases
     vec3 at3(vec2 p){ vec4 f=iPV*vec4(p*2.-1.,1.,1.); return cam+(f.xyz/f.w-cam)/(iz(p)*far); } // the point in the world behind a pixel
     /** How much of a lamp reaches p: 8 soft samples in its tile of the shadow picture. */
     float lampShadow(int k,vec3 p,float turn){ vec4 q=lampM[k]*vec4(p,1.); if(q.w<=0.) return 1.; vec3 c=q.xyz/q.w*.5+.5; if(min(c.x,c.y)<.012||max(c.x,c.y)>.988||c.z>1.) return 1.;
-      vec2 o=vec2(mod(float(k),3.),floor(float(k)/3.)); float s=0.; for(int i=0;i<8;i++){ float a=float(i)*2.4+turn, r=.0062*sqrt((float(i)+.4)/8.); s+=step(c.z,texture2D(tL,(o+clamp(c.xy+vec2(cos(a),sin(a))*r,.004,.996))/vec2(3.,2.)).x); }
+      vec2 o=vec2(mod(float(k),3.),floor(float(k)/3.)); float s=0.; for(int i=0;i<8;i++){ float a=float(i)*2.4+turn, r=.0062*sqrt((float(i)+.4)/8.); s+=step(c.z,textureLod(tL,(o+clamp(c.xy+vec2(cos(a),sin(a))*r,.004,.996))/vec2(3.,2.),0.).x); }
       return s/8.; }
     float edge(vec2 p,float w){ p=(floor(p*res)+.5)/res; float c=iz(p); vec2 ox=vec2(w/res.x,0.),oy=vec2(0.,w/res.y); return max(abs(iz(p+ox)+iz(p-ox)-2.*c),abs(iz(p+oy)+iz(p-oy)-2.*c))/c; }
-    /** Smooth flat dabs with crisp borders, like gouache. */
+    /** Smooth flat dabs with crisp borders, like gouache. Every other pixel, as on a chessboard, looks the same as all of them. */
     vec3 dabs(vec2 p){
       vec3 m[4]; vec3 s[4]; for(int i=0;i<4;i++){ m[i]=vec3(0.); s[i]=vec3(0.); } vec2 t=px/res;
-      for(int y=-4;y<=4;y++) for(int x=-4;x<=4;x++){ vec3 c=sqrt(clamp(texture2D(tC,p+vec2(float(x),float(y))*t).rgb,0.,1.)), q=c*c;
+      for(int y=-4;y<=4;y++) for(int x=-4+((y+4)&1);x<=4;x+=2){ vec3 c=sqrt(clamp(textureLod(tC,p+vec2(float(x),float(y))*t,0.).rgb,0.,1.)), q=c*c;
         if(x<=0&&y<=0){m[0]+=c;s[0]+=q;} if(x>=0&&y<=0){m[1]+=c;s[1]+=q;} if(x>=0&&y>=0){m[2]+=c;s[2]+=q;} if(x<=0&&y>=0){m[3]+=c;s[3]+=q;} }
-      vec3 o=vec3(0.); float W=0.; for(int i=0;i<4;i++){ vec3 a=m[i]/25.; float r=dot(abs(s[i]/25.-a*a),vec3(1.)); float w=1./(1e-7+r*r*r); o+=a*w; W+=w; } o/=W; return o*o; }
+      vec3 o=vec3(0.); float W=0.; for(int i=0;i<4;i++){ vec3 a=m[i]/13.; float r=dot(abs(s[i]/13.-a*a),vec3(1.)); float w=1./(1e-7+r*r*r); o+=a*w; W+=w; } o/=W; return o*o; }
     vec3 sky(vec3 rd){
       float h=rd.y, beat=floor(uTime*3.)*boil, sa=dot(rd,uSun), ma=dot(rd,uMoon); vec3 c=mix(uHor,uZen,smoothstep(-.02,.55,h)); c=mix(c,uGlow,smoothstep(.3,.0,h)*(.4+.55*pow(max(sa,0.),4.)*(1.-.6*smoothstep(.2,.6,uSun.y))));
       vec2 q=rd.xz/(max(h,0.)+.22); c*=.95+.13*fbm(q*3.+4.);
@@ -180,9 +187,10 @@ export function inkPass() {
       vec2 vUv0=v0; if(uHeat>.01&&boil>.5){ float far0=smoothstep(14.,70.,1./iz(v0)); vUv0.x+=sin(v0.y*res.y/px*.22+uTime*5.)*far0*uHeat*.9*px/res.x; } // air trembling over hot ground
       vec2 t=px/res, v=vUv0, g=v*res/px; float beat=floor(uTime*3.)*boil;
       vec2 w1=(vec2(vn(g*.05+beat*7.3),vn(g*.05+40.+beat*3.1))-.5)*t, w2=(vec2(vn(g*.035+90.+beat*5.7),vn(g*.035+140.))-.5)*t;
-      vec4 raw=texture2D(tC,v); float leaf=smoothstep(.12,.0,abs(raw.a-.75)), sgn=smoothstep(.05,.0,abs(raw.a-.62)), fig=smoothstep(.8,.5,raw.a)*(1.-leaf)*(1.-sgn);
-      vec2 j=(vec2(vn(g*.11),vn(g*.11+60.))-.5)*t*2.6; vec3 col=uDabs>.5?mix(dabs(v+j),raw.rgb,max(fig,sgn)):clamp(raw.rgb,0.,1.);
-      float dRaw=texture2D(tD,v).x, z=1./iz(v), paper=vn(g*.85)*.5+vn(g*.36)*.5;
+      vec4 raw=textureLod(tC,v,0.); float leaf=smoothstep(.12,.0,abs(raw.a-.75)), sgn=smoothstep(.05,.0,abs(raw.a-.62)), fig=smoothstep(.8,.5,raw.a)*(1.-leaf)*(1.-sgn);
+      vec2 j=(vec2(vn(g*.11),vn(g*.11+60.))-.5)*t*2.6; vec3 col=clamp(raw.rgb,0.,1.); float dRaw=textureLod(tD,v,0.).x, crisp=max(fig,sgn);
+      if(uDabs>.5){ if(crisp>.999||dRaw>=.999999) col=raw.rgb; else col=mix(dabs(v+j),raw.rgb,crisp); } // the sky and people are not dabbed, so skip the work there
+      float z=1./iz(v), paper=vn(g*.85)*.5+vn(g*.36)*.5;
       // Two passes of a soft pencil that never quite follow each other.
       float pen=mix(mix(1.,.5,leaf),.0,fig), far1=mix(1.,.5,smoothstep(50.,300.,z))*mix(1.,.25,leaf*smoothstep(15.,70.,z));
       float zn=1./max(max(iz(v+t*vec2(3.,0.)),iz(v-t*vec2(3.,0.))),max(iz(v+t*vec2(0.,3.)),iz(v-t*vec2(0.,3.)))); // nearest thing around: no line where land meets sky

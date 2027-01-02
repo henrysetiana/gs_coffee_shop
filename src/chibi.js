@@ -355,7 +355,7 @@ export function person(id) {
   const H = new Body().sheet(57, 64, (r, c) => head(c * 360 - 180, r * 180), '#ffffff', 'Head').geo(), P = H.attributes.position, uv = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) { uv[i * 2] = P.getZ(i) < -.02 ? .03 : .5 + P.getX(i) / .42; uv[i * 2 + 1] = .5 + ((y => y < CY ? CY + (y - CY) * .197 / shape.down : y)(P.getY(i)) - 1.1) / .42; } H.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   const map = faceSheet({ ...d, bare: d.bare || d.hijab || /curtain|crew|knot|curly/.test(d.style) });
   const out = new THREE.Group().add(hips), bones = new THREE.Skeleton(list), g = B.geo(); hips.updateMatrixWorld(true); bones.calculateInverses();
-  const add = (geo, mat, shadow) => { const m = new THREE.SkinnedMesh(geo, mat); m.bind(bones, new THREE.Matrix4()); m.castShadow = m.receiveShadow = shadow; m.frustumCulled = false; out.add(m); return m; };
+  const add = (geo, mat, shadow) => { const m = new THREE.SkinnedMesh(geo, mat); m.bind(bones, new THREE.Matrix4()); m.castShadow = m.receiveShadow = shadow; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .8, 0), 1.8); /* roomy enough for every pose, so people out of view are skipped */ out.add(m); return m; };
   add(g, cloth, true); add(H, faceMaterial(map), true).name = 'face'; add(g, line, false).name = 'line'; add(H, line, false).name = 'line'; out.scale.setScalar(d.size || 1);
   return out;
 }

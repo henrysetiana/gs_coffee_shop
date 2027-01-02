@@ -51,7 +51,7 @@ export function createWeather(clock, saved = {}) {
 /** Shops have their lights on while they are open, and a little before and after. Ceiling panels (LIT.lights.y) follow the café, the only closed shop you can look into. */
 const lit = (k, h) => !SHOPS[k] || h > SHOPS[k].hours[0] - .25 && h < SHOPS[k].hours[1] + .25, TAU = Math.PI * 2, MAX = 28;
 const head = (r, power, angle, more) => ({ r, col: '#fff0cc', power, dir: [0, -.13, .99], cos: Math.cos(angle * Math.PI / 180), ...more }), CAR = head(20, 6, 30), BIKE = head(16, 5, 26, { halo: .35 });
-export function createSky({ scene, ink, renderer, clock, weather, world, cars, me, shadows }) {
+export function createSky({ camera, scene, ink, renderer, clock, weather, world, cars, me, shadows }) {
   const above = new THREE.HemisphereLight('#fff', '#fff', 1), sun = new THREE.DirectionalLight('#fff', 1), dir = new THREE.Vector3(), c = Object.fromEntries(KEY.map(k => [k, new THREE.Color()])), g = new THREE.Color(), MOON = C('#b4c6ff'), HOT = C('#ffe3a8');
   sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 2.4; sun.shadow.intensity = .86; scene.add(above, sun, sun.target);
   const u = ink.uniforms, lamps = new Map(), P = u.lampP.value, K = u.lampC.value, A = u.lampD.value, E = u.lampE.value, sunDir = u.uSun.value, moonDir = u.uMoon.value;
@@ -75,6 +75,12 @@ export function createSky({ scene, ink, renderer, clock, weather, world, cars, m
       u.uLevel.value = sky.level; u.uNight.value = night; u.uEdge.value = w.edge; u.uRain.value = w.rain; u.uHeat.value = w.heat * sm(8, 11, h) * (1 - sm(15.5, 17.5, h)); u.uWin.value = on;
       light(dt, cam, h, dark, snap);
     } };
+  const view = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Sphere();
+  /** Can this lamp change anything in the picture? Counts what it lights, its glow and beam, and its mirror image in a wet street. */
+  function inView(q, cam) {
+    const room = q.l.room, D = Math.hypot(q.x - cam.x, q.y - cam.y, q.z - cam.z); ball.center.set(q.x, q.y, q.z); ball.radius = room ? Math.hypot(...room) * q.size + .2 : Math.max(q.r, q.l.beam ? 13 : 0, 2.5 + .08 * D);
+    if (view.intersectsSphere(ball)) return true; if (room || !q.l.halo || weather.wet < .01) return false; ball.center.y = -q.y; ball.radius = 2 + .45 * D; return view.intersectsSphere(ball);
+  }
   /** Every lamp near the camera, each with its own moment to switch on. */
   function light(dt, cam, h, dark, snap) {
     const list = [], nearby = me?.shown ? me : cam;
@@ -85,8 +91,10 @@ export function createSky({ scene, ink, renderer, clock, weather, world, cars, m
       if (me?.on === it) put('me', it.drive.kind === 'bike' ? BIKE : CAR, o.position.x + S * it.box.max.z * s, o.position.y + it.box.max.y * s * .45, o.position.z + C * it.box.max.z * s, yaw, 1, +(dark > .36));
     }
     cars.forEach((q, n) => { if (q.x !== undefined) put('c' + n, q.bike ? BIKE : CAR, q.x - Math.sin(q.a) * (q.front + .1), .62, q.z - Math.cos(q.a) * (q.front + .1), q.a + Math.PI, 1, +(dark > .36)); });
-    list.sort((a, b) => a.near - b.near); const n = u.lampN.value = Math.min(MAX, list.length), tile = shadows.assign(list.slice(0, n).filter(q => q.l.cast && q.me < 26).sort((a, b) => a.me - b.me));
-    for (let i = 0; i < n; i++) { const q = list[i], fade = list.length > MAX && i > MAX - 5 ? (MAX - i) / 5 : 1, room = q.l.room, k = q.p * fade; P[i].set(q.x, q.y, q.z, q.r); K[i].set(q.c.r * k, q.c.g * k, q.c.b * k, (q.l.halo || 0) / q.l.power); if (room) A[i].set(room[0] * q.size, room[1] * q.size, room[2] * q.size, q.yaw); else A[i].set(...q.dir, q.cos); E[i].set(tile(q.key), q.l.beam || 0, room ? 1 : 0, cl((26 - q.me) / 6)); }
+    list.sort((a, b) => a.near - b.near); const n = Math.min(MAX, list.length), tile = shadows.assign(list.slice(0, n).filter(q => q.l.cast && q.me < 26).sort((a, b) => a.me - b.me));
+    view.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); let i = 0; // the drawing works through every lamp for every pixel, so leave out those that do not show
+    for (let j = 0; j < n; j++) { const q = list[j]; if (!inView(q, cam)) continue; const fade = list.length > MAX && j > MAX - 5 ? (MAX - j) / 5 : 1, room = q.l.room, k = q.p * fade; P[i].set(q.x, q.y, q.z, q.r); K[i].set(q.c.r * k, q.c.g * k, q.c.b * k, (q.l.halo || 0) / q.l.power); if (room) A[i].set(room[0] * q.size, room[1] * q.size, room[2] * q.size, q.yaw); else A[i].set(...q.dir, q.cos); E[i].set(tile(q.key), q.l.beam || 0, room ? 1 : 0, cl((26 - q.me) / 6)); i++; }
+    u.lampN.value = i;
   }
   return sky;
 }

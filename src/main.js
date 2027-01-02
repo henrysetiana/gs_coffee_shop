@@ -92,7 +92,7 @@ const audio = createAudio({ settings, camera, me, cars: street.cars, people, cri
 const doors = world.doors = await createDoors({ scene, world, people, me, clock, audio });
 street.onHorn = c => audio.play.horn?.(c);
 const cafe = people.cafe = createCafe({ me, people, clock, audio });
-const sky = createSky({ shadows, scene, ink, renderer, clock, weather, world, cars: street.cars, me }), { sun, dir: SUN } = sky, showClock = clockView(clock, weather), rain = createRain(scene, (x, z) => Math.max(world.roof(x, z), hit(x, z)?.h || 0)), drop = new THREE.Color();
+const sky = createSky({ camera, shadows, scene, ink, renderer, clock, weather, world, cars: street.cars, me }), { sun, dir: SUN } = sky, showClock = clockView(clock, weather), rain = createRain(scene, (x, z) => Math.max(world.roof(x, z), hit(x, z)?.h || 0)), drop = new THREE.Color();
 settings.onChange(s => {
   me.posture(s.slouch);
   for (const k of ['bloom', 'rays', 'rim', 'reflect', 'mist', 'dof', 'vignette', 'rush', 'flare', 'fringe', 'grain', 'bars']) post.amount[k].value = s[k] ? 1 : 0; post.amount.look.value = LOOKS[s.look][1]; for (const k in fx.on) fx.on[k] = s[k]; $('fps').hidden = !s.fps;
