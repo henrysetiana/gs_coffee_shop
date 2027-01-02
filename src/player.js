@@ -77,6 +77,8 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
   me.jump = () => { if (me.work) return; if (me.seat) me.stand(); else if (!me.on && me.y <= me.floor + .01) me.vy = 4.6; };
   me.show = (on, x, z, face) => { me.shown = on; if (!on) { if (me.on) me.leave(); me.seat = null; clock.cancel('sit'); root.visible = false; return; } me.seat = null; clock.cancel('sit'); root.visible = true; [me.x, me.z] = free(x, z) ? [x, z] : spot(x, z, .7, 0); me.vy = 0; me.y = me.floor = world.floorAt(me.x, me.z, .3); me.h = face; me.yaw = face + Math.PI; };
   me.look = (dx, dy) => { me.yaw -= dx * .005; me.pitch = Math.max(-1.25, Math.min(.5, me.pitch - dy * .004)); idle = 0; };
+  /** First person or behind the player. Each keeps its own tilt, so first person starts out looking straight ahead. */
+  let tilt = -.03; me.view = () => { me.eye = !me.eye; [me.pitch, tilt] = [tilt, me.pitch]; };
   me.zoom = d => { me.dist = Math.max(2, Math.min(22, me.dist * (1 + d * .001))); };
 
   // ---------- movement ----------
@@ -121,7 +123,7 @@ export async function createPlayer({ scene, camera, world, solid, heightAt, keep
     me.on ? drive(dt, f, s) : walk(dt, f, s); mixer.update(dt); feelings(dt, f || s);
     // Camera on an arm behind the player, pulled in when a wall is in the way.
     const top = me.y + (me.on ? me.on.drive.kind === 'bike' ? 1.3 : 1.5 : me.seat ? .95 : 1.12), cp = Math.cos(me.pitch), dir = v3.set(-Math.sin(me.yaw) * cp, Math.sin(me.pitch), -Math.cos(me.yaw) * cp); body.visible = !me.eye;
-    if (me.eye) { root.updateWorldMatrix(true, false); body.getObjectByName('Head').getWorldPosition(eyes); camera.position.copy(eyes).addScaledVector(dir, .12); camera.position.y += .1; }
+    if (me.eye) { root.updateWorldMatrix(true, false); body.getObjectByName('Head').getWorldPosition(eyes); camera.position.set(eyes.x + dir.x * .12, eyes.y + (me.on ? .15 : .23), eyes.z + dir.z * .12); } // the eyes are .15 above the neck joint; a little more on foot feels right among people with such big heads
     else { let far = me.dist; for (let d = .5; d <= me.dist; d += .35) { const x = me.x - dir.x * d, z = me.z - dir.z * d, y = top - dir.y * d; if (y < heightAt(x, z) || world.hides(x, y, z) || world.doors?.hides(x, y, z)) { far = Math.max(.6, d - .5); break; } } camera.position.set(me.x - dir.x * far, Math.max(me.y + .3, top - dir.y * far), me.z - dir.z * far); }
     camera.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
   };

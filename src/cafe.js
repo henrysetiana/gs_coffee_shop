@@ -37,7 +37,7 @@ export function createCafe({ me, people, clock, audio }) {
     start() {
       if (!api.near) return; on = true; day(); clear(); before = { eye: me.eye, yaw: me.yaw, pitch: me.pitch }; const [x, z] = here(); me.work = { x, z, h: way(FRONT[0] - COUNTER[0], FRONT[1] - COUNTER[1]) }; me.eye = true; me.yaw = me.work.h + Math.PI; me.pitch = -.1; invite = 1; build(); say('Customers order at the counter. Add what the ticket says, then serve.', 9);
     },
-    stop(why) { if (!on) return; on = false; now = null; stopMaking(); clear(); panel?.remove(); panel = null; me.work = null; if (before) { me.eye = before.eye; } [me.x, me.z] = at(FRONT[0] + 1, FRONT[1] + .3); me.h = way(0, 1); me.yaw = me.h + Math.PI; day(); save(); summary(why); },
+    stop(why) { if (!on) return; on = false; now = null; stopMaking(); clear(); panel?.remove(); panel = null; me.work = null; if (before) { me.eye = before.eye; me.pitch = before.pitch; } [me.x, me.z] = at(FRONT[0] + 1, FRONT[1] + .3); me.h = way(0, 1); me.yaw = me.h + Math.PI; day(); save(); summary(why); },
     add, serveNow, bin, key, mistakes, payment, update,
   };
   function stopMaking() { clock.cancel('coffee'); timing = null; }
