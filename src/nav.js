@@ -13,7 +13,11 @@ export function createNav(world) {
   const nav = {
     ready: false,
     /** Look again at what stands where. Takes a moment, so only after something was built or moved. */
-    build() { for (let k = 0; k < N; k++) { const [s, d] = mid(k), c = ground(s, d); base[k] = c && d < 20 && world.solid(...at(s, d), .2, null, true) ? 0 : c; } nav.ready = true; },
+    build() { for (let k = 0; k < N; k++) { const [s, d] = mid(k), c = ground(s, d); base[k] = c && d < 20 && world.solid(...at(s, d), .2, null, true) ? 0 : c; }
+      const shut = Uint8Array.from(base, c => c ? 0 : 1); for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) { const k = j * W + i; if (base[k] && (shut[k - 1] || shut[k + 1] || shut[k - W] || shut[k + W] || shut[k - W - 1] || shut[k - W + 1] || shut[k + W - 1] || shut[k + W + 1])) base[k] *= 1.7; } // keep a little distance where there is room
+      nav.ready = true; },
+    /** Can one walk straight from here to there? The start may be a little off the free ground. */
+    clear(x0, z0, x1, z1) { const [a, b] = sd(x0, z0), [c, d] = sd(x1, z1), m = Math.ceil(Math.hypot(c - a, d - b) / .1); let on = false; for (let i = 0; i <= m; i++) { const k = cell(a + (c - a) * i / m, b + (d - b) * i / m), free = k < 0 || base[k] > 0; if (free) on = true; else if (on || i > 4) return false; } return true; },
     /** Can someone stand here? Outside the grid the answer is yes: that is open pavement. */
     free(x, z) { const k = cell(...sd(x, z)); return k < 0 || base[k] > 0; },
     /** The free spot nearest to a point. */

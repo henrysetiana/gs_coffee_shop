@@ -28,6 +28,7 @@ const KIND = { sma: h => 5 * bell(h, 6.7, .9) + 4 * bell(h, 15, 1.2), smp: h => 
 /** People who are part of the scene go home at night: [from, to] by outfit. */
 const SHIFT = { sma: [6.1, 17.2], smp: [6, 15.6], office: [7.2, 20.5], barista: [6.6, 22.2], ojol: [5.6, 23], sport: [5.4, 20], holiday: [9, 21.5] };
 
+const BODY = .17; // how wide people are when they squeeze past something, as a radius
 export async function createPeople({ scene, world, cars, clock, weather, me, camera, crowd }) {
   const nav = createNav(world), root = new THREE.Group(); scene.add(root);
   const ride = await fetch('/assets/clips/ride.json').then(r => r.json()), HOLD = ['RightArm', 'RightForeArm', 'RightHand'].map(b => [b, new THREE.Quaternion().fromArray(ride.tracks[b].slice(-4))]);
@@ -51,8 +52,9 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   const face = (p, h) => () => { p.want = 0; p.h = turn(p.h, h, .12); return Math.abs(Math.atan2(Math.sin(h - p.h), Math.cos(h - p.h))) < .12; };
   const follow = (p, pts, run) => { let i = 0, old = 1e9, slow = 0; return dt => {
     if (i >= pts.length) { p.want = 0; return true; } const [x, z] = pts[i], d = Math.hypot(x - p.x, z - p.z), last = i === pts.length - 1;
-    if (d < (last ? .14 : .4)) { i++; old = 1e9; slow = 0; return i >= pts.length; }
-    p.to = [x, z]; p.want = (run || p.hurry ? 3.1 : p.pace) * (last && d < .6 ? .6 : 1); if (d > old - .1 * dt && !(p.kerb && p.halt)) slow += dt; else slow = Math.max(0, slow - dt * 2); old = d; if (slow > 1.5) { slow = 0; if (last && d < 1) return true; p.lost = (p.lost || 0) + 1; if (p.lost > 2) { p.lost = 0; p.ghost = 1.5; } } return false; }; };
+    if (d < .14 || !last && d < .45 && nav.clear(p.x, p.z, ...pts[i + 1])) { // only turn off early if that does not cut a corner
+       i++; old = 1e9; slow = 0; return i >= pts.length; }
+    p.to = [x, z]; p.want = (run || p.hurry ? 3.1 : p.pace) * (last && d < .6 ? .6 : 1); if (d > old - .1 * dt && !(p.kerb && p.halt)) slow += dt; else slow = Math.max(0, slow - dt * 2); old = d; if (slow > 1.5) { slow = 0; if (last && d < 1) return true; p.lost = (p.lost || 0) + 1; if (p.lost % 3 === 2) p.ghost = 1.5; if (p.lost > 7) { p.lost = 0; p.through = 1.5; } } return false; }; };
   const walk = (p, s, d, run) => { let f; return dt => { if (!f) { const a = nav.path(sd(p.x, p.z), [s, d], p.taste); if (!a) return true; f = follow(p, a.map(q => at(...q)), run); } const was = p.lost, done = f(dt); if (p.lost > was) f = null; return done; }; }; // pushed off the path: look for a new one
   const road = (p, key, inward) => follow(p, (inward ? [...EXITS[key]].reverse() : EXITS[key]).slice(inward ? 1 : 0).map(q => at(q[0], q[1] + rnd(-.5, .5))));
   function sit(p, c, t) { let age = 0, up = false; const X = p.x, Z = p.z, Y = p.y, pose = c.it ? world.pose(c) : p.item?.seated?.pose || 'Sit'; return dt => { p.want = 0; age += dt; const k = Math.min(1, age / .5);
@@ -116,19 +118,20 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
     if (p.item) { const it = p.item; p.obj.visible = !(it.out = p.goingHome); it.walker = null; world.place(it); p.mixer.stopAllAction(); setPose([p.mixer], it.seated?.pose || 'Idle'); if (it.seated) { const c = world.seats().find(c => c.it === it.seated.it && c.k[0] === it.seated.x && c.k[1] === it.seated.z); if (c) p.body.position.y = world.lift(c.top, p.size * it.s) / it.s; } } else p.obj.removeFromParent(); }
 
   /** Is it safe to step onto the road? Cars stop for whoever waits at the kerb, so this takes a moment at most. */
-  const safe = p => !cars.some(c => { if (c.x === undefined) return false; const dx = p.x - c.x, dz = p.z - c.z, fx = -Math.sin(c.a), fz = -Math.cos(c.a), ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); return ahead > -3 && ahead < 15 && side < 7 && c.go > .12; });
+  const safe = p => !cars.some(c => { if (c.x === undefined) return false; const dx = p.x - c.x, dz = p.z - c.z, fx = -Math.sin(c.a), fz = -Math.cos(c.a), ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (ahead < -2 || ahead > 15 || side > 7 || c.go < .12) return false;
+    return !(c.why === 'zebra' && c.go < .5 && ahead > c.go * c.go * 9 || c.why === 'car' && c.go < .35 && ahead > 4); }); // those already giving way, or queueing behind one that is, are no danger
 
   function move(p, dt) {
     const want = p.want || 0; let vx = 0, vz = 0;
     if (want && p.to) {
-      let dx = p.to[0] - p.x, dz = p.to[1] - p.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L; let speed = want, px = 0, pz = 0; p.ghost = Math.max(0, (p.ghost || 0) - dt);
+      let dx = p.to[0] - p.x, dz = p.to[1] - p.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L; let speed = want, px = 0, pz = 0; p.ghost = Math.max(0, (p.ghost || 0) - dt); p.through = Math.max(0, (p.through || 0) - dt);
       if (!p.ghost) for (const q of near(p)) { const rx = q.x - p.x, rz = q.z - p.z, D = Math.hypot(rx, rz) || .01; if (D > 1.5) continue; const ahead = rx * dx + rz * dz, side = rx * dz - rz * dx;
         if (D < .5) { px -= rx / D * (.5 - D) * 4; pz -= rz / D * (.5 - D) * 4; } if (ahead > 0 && Math.abs(side) < .5) { const s = side > 0 ? -1 : 1, k = (1.5 - D) * .9; px += dz * s * k; pz -= dx * s * k; if (D < .75) speed *= .55; } }
       vx = dx + px; vz = dz + pz; const V = Math.hypot(vx, vz) || 1; vx /= V; vz /= V;
       // At the kerb: wait until the cars have stopped.
       const d0 = sd(p.x, p.z)[1], d1 = sd(p.x + dx * .55, p.z + dz * .55)[1]; if (!onRoad(d0) && onRoad(d1)) { p.kerb = true; if (p.halt = !safe(p)) { speed = 0; vx = dx; vz = dz; } } else if (!onRoad(d0) || onRoad(d1)) p.kerb = false;
-      p.v += (speed - p.v) * Math.min(1, dt * 6); const sx = vx * p.v * dt, sz = vz * p.v * dt;
-      if (p.ghost || nav.free(p.x + sx, p.z + sz) || !nav.free(p.x, p.z)) { p.x += sx; p.z += sz; } else if (nav.free(p.x + dx * p.v * dt, p.z + dz * p.v * dt)) { p.x += dx * p.v * dt; p.z += dz * p.v * dt; } else if (nav.free(p.x + sx, p.z)) p.x += sx; else if (nav.free(p.x, p.z + sz)) p.z += sz;
+      p.v += (speed - p.v) * Math.min(1, dt * 6); if ((px || pz) && nav.free(p.x, p.z) && !nav.free(p.x + vx * .2, p.z + vz * .2)) { vx = dx; vz = dz; } // making way never leads off the pavement or into a wall
+      for (let left = p.v * dt; left > 1e-4; left -= .1) { const l = Math.min(.1, left), x = p.x + vx * l, z = p.z + vz * l, q = p.through ? [x, z] : world.push(x, z, BODY, null, true); if (!q) break; [p.x, p.z] = q; }
       if (p.v > .15 || speed === 0) p.h = turn(p.h, Math.atan2(vx, vz), dt * 7);
     } else p.v += (0 - p.v) * Math.min(1, dt * 9);
     if (!p.fixed) { if (p.v > 2.2) play(p, 'Run', p.v / 4.2); else if (p.v > .18) play(p, 'Walk', p.v / 1.1); else play(p, 'Idle'); if ((tick + p.taste * 7 | 0) % 3 === 0) p.floor = world.floorAt(p.x, p.z, p.y); const f = p.floor || 0; p.y += Math.max(-2 * dt, Math.min(1.6 * dt, f - p.y)); }
@@ -164,6 +167,7 @@ export async function createPeople({ scene, world, cars, clock, weather, me, cam
   function bystanders(dt) { const raining = weather.mix.rain > .05; if (!raining && !standing.size) return; for (const it of world.items) { if (!it.obj || it.moods?.length !== 1 || it.out || it.walker) { const q = standing.get(it); if (q) { give(q, 'RightHand'); standing.delete(it); } continue; }
     let q = standing.get(it); if (!q) { if (Math.hypot(it.x - camera.position.x, it.z - camera.position.z) > 90) continue; q = make({ obj: it.obj, moods: it.moods, mixers: it.mixers }, it); q.roof = world.roof(it.x, it.z); standing.set(it, q); } if (q.obj !== it.obj) { standing.delete(it); continue; } umbrella(q, dt); if (q.open) { q.obj.updateWorldMatrix(true, true); carry(q); } } if (!raining && ![...standing.values()].some(q => q.open)) standing.clear(); }
 
+  world.onMoved = () => nav.build(); // a vehicle was parked somewhere else
   nav.build(); load().then(() => { for (let n = Math.round(busy(clock.hour)); n > 0; n--) spawn(true); }); shifts(true);
   const people = {
     nav, all, pool, lines, waiting, root, feel, give, spawn, start, stop, VISITS,

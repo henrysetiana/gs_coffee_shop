@@ -45,6 +45,15 @@ export async function createWorld(scene) {
     save() { clearTimeout(timer); status('Saving…'); timer = setTimeout(async () => { try { await save('scene', world.data()); status('Saved'); } catch (e) { status('Not saved: ' + e.message); } }, 400); },
     /** Is there something solid within r metres of this point? `still`: leave out whoever can walk away. */
     solid: (x, z, r = 0, skip, still) => items.find(it => it !== skip && it.obj?.position.y < 1.5 && it.obj.visible && !(still && it.mixers?.length) && within(it, 'walls', x, z, r)?.length),
+    /** Where a round body of radius r ends up when it wants to be at (x, z): moved out of whatever is solid, so it slides along walls and round corners. null if there is no room. */
+    push(x, z, r, skip, still) {
+      const list = []; for (const it of items) { const o = it.obj; if (it === skip || !o || !it.walls?.length || o.position.y >= 1.5 || !o.visible || still && it.mixers?.length) continue; const s = o.scale.x, dx = x - o.position.x, dz = z - o.position.z, far = it.reach * s + r + .5; if (dx * dx + dz * dz > far * far) continue; const c = Math.cos(o.rotation.y), n = Math.sin(o.rotation.y); for (const f of within(it, 'walls', x, z, r + .4) || []) list.push([o, s, c, n, f]); }
+      if (!list.length) return [x, z]; let deep = 0;
+      for (let pass = 0; pass < 5; pass++) { deep = 0; for (const [o, s, c, n, f] of list) { const dx = x - o.position.x, dz = z - o.position.z, lx = (dx * c - dz * n) / s, lz = (dx * n + dz * c) / s, q = r / s, nx = Math.max(f[0], Math.min(f[1], lx)), nz = Math.max(f[2], Math.min(f[3], lz)); let px = lx - nx, pz = lz - nz; const D = Math.hypot(px, pz); if (D >= q) continue;
+          if (D > 1e-5) { const k = (q - D) / D; px *= k; pz *= k; } else { const l = lx - f[0], R = f[1] - lx, b = lz - f[2], t = f[3] - lz, m = Math.min(l, R, b, t); px = m === l ? -l - q : m === R ? R + q : 0; pz = px ? 0 : m === b ? -b - q : t + q; } // the middle is inside: out by the nearest side
+          deep = Math.max(deep, Math.hypot(px, pz) * s); x += (px * c + pz * n) * s; z += (pz * c - px * n) * s; } if (deep < .002) return [x, z]; }
+      return deep < .03 ? [x, z] : null;
+    },
     /** Height of the highest floor, kerb or paving at a point that can be stepped onto from height y. */
     floorAt(x, z, y = 0) { let h = 0; for (const it of items) for (const f of within(it, 'floors', x, z) || []) { const t = it.obj.position.y + f[5] * it.obj.scale.x; if (t > h && t < y + .4) h = t; } return h; },
     /** Height of the highest roof or canopy over a point, 0 for open sky. */
